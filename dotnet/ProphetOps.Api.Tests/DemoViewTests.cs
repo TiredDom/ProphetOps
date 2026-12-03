@@ -4,6 +4,7 @@ using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using ProphetOps.Data;
 using ProphetOps.Domain;
+using ProphetOps.Forecasting;
 using Xunit;
 
 namespace ProphetOps.Api.Tests;
@@ -42,21 +43,22 @@ public class DemoViewTests
     [Theory]
     [InlineData(DemoSeason.Good)]
     [InlineData(DemoSeason.Slow)]
-    public void A_season_moves_the_last_months_and_leaves_earlier_ones_alone(string season)
+    public void A_season_has_its_own_history_and_the_forecast_follows_it(string season)
     {
-        var before = Records().Bookings;
         var (bookings, packages, expenses) = Records();
 
         DemoSeason.Apply(season, Today, bookings, packages, expenses);
 
-        foreach (var month in new[] { 9, 10, 11 })
-        {
-            var change = Revenue(bookings, 2026, month) / (double)Revenue(before, 2026, month);
-            if (season == DemoSeason.Good) Assert.InRange(change, 1.2, 1.7);
-            else Assert.InRange(change, 0.4, 0.8);
-        }
-        Assert.Equal(Revenue(before, 2026, 8), Revenue(bookings, 2026, 8));
-        Assert.Equal(Revenue(before, 2025, 11), Revenue(bookings, 2025, 11));
+        // January 2024 to November 2026, the months the forecast learns from.
+        var series = Enumerable.Range(0, 35).Select(i => new DateOnly(2024, 1, 1).AddMonths(i))
+            .Select(m => (double)Revenue(bookings, m.Year, m.Month)).ToList();
+        var forecast = HoltWintersForecaster.Forecast(series, 12, 6).Forecast!.Select(f => f.Value).ToList();
+
+        var good = season == DemoSeason.Good;
+        Assert.Equal(good, series[^1] > series[0]);
+        Assert.Equal(good, forecast[^1] > forecast[0]);
+        Assert.Equal(good, forecast[^1] > series[^1]);
+        Assert.All(forecast, value => Assert.True(value > 0));
         Assert.All(bookings, b => Assert.True(b.BookingDate <= Today));
         Assert.Equal(bookings.Count, bookings.Select(b => b.Code).Distinct().Count());
         Assert.Equal(season == DemoSeason.Good, packages[0].AvailableSlots < 20);
@@ -67,10 +69,12 @@ public class DemoViewTests
     public async Task Reads_change_with_the_view_and_the_real_records_do_not()
     {
         using var factory = new ApiFactory();
+        string month;
         using (var scope = factory.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             var today = scope.ServiceProvider.GetRequiredService<IBusinessClock>().Today;
+            month = new DateOnly(today.Year, today.Month, 1).AddMonths(-1).ToString("yyyy-MM");
             for (var i = 0; i < 6; i++)
                 db.Bookings.Add(new Booking
                 {
@@ -82,13 +86,17 @@ public class DemoViewTests
         }
         using var client = await AuthenticatedClient.Login(factory);
 
-        var actual = await Bookings(client, null);
-        var good = await Bookings(client, DemoSeason.Good);
-        var slow = await Bookings(client, DemoSeason.Slow);
+        var actual = await Bookings(client, null, month);
+        var good = await Bookings(client, DemoSeason.Good, month);
+        var slow = await Bookings(client, DemoSeason.Slow, month);
 
         Assert.True(good > actual, $"good {good}, actual {actual}");
         Assert.True(slow < actual, $"slow {slow}, actual {actual}");
-        Assert.Equal(actual, await Bookings(client, null));
+        Assert.Equal(actual, await Bookings(client, null, month));
+
+        var real = await Text(client, "/api/forecast", null);
+        Assert.Equal(real, await Text(client, "/api/forecast?actual=1", DemoSeason.Good));
+        Assert.NotEqual(real, await Text(client, "/api/forecast", DemoSeason.Good));
         foreach (var path in new[] { "dashboard", "forecast", "inventory", "expenses", "reports", "activity", "users", "export/bookings.csv" })
         {
             using var response = await Send(client, HttpMethod.Get, $"/api/{path}", DemoSeason.Good);
@@ -124,11 +132,19 @@ public class DemoViewTests
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
-    private static async Task<int> Bookings(HttpClient client, string? season)
+    private static async Task<string> Text(HttpClient client, string path, string? season)
+    {
+        using var response = await Send(client, HttpMethod.Get, path, season);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadAsStringAsync();
+    }
+
+    private static async Task<int> Bookings(HttpClient client, string? season, string month = "")
     {
         using var response = await Send(client, HttpMethod.Get, "/api/bookings", season);
         response.EnsureSuccessStatusCode();
-        return JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement.GetProperty("bookings").GetArrayLength();
+        return JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement.GetProperty("bookings").EnumerateArray()
+            .Count(b => b.GetProperty("ds").GetString()!.StartsWith(month));
     }
 
     private static Task<HttpResponseMessage> Send(HttpClient client, HttpMethod method, string path, string? season, object? body = null)

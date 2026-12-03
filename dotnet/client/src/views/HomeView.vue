@@ -37,6 +37,7 @@
           :title="forecastTitle(measure)"
           :subtitle="forecastBasis"
           :decision-link="decisionLink"
+          :axis-at-least="demoAxis"
         >
           <template #controls>
             <div class="measure-switch" role="group" aria-label="What to forecast">
@@ -55,7 +56,10 @@
           <template #lead>
             <p class="forecast-headline"><template v-for="(part, index) in headline" :key="index"><strong v-if="part.strong">{{ part.text }}</strong><template v-else>{{ part.text }}</template></template></p>
             <p class="forecast-subline">
-              <template v-if="measure === 'revenue'">
+              <template v-if="demoHeadline">
+                The actual forecast is <strong>{{ withUnit(forecastTotal(actual), measure) }}</strong> across {{ forecastMonths }}.
+              </template>
+              <template v-else-if="measure === 'revenue'">
                 About <strong>{{ formatConcisePeso(sixMonthTotal) }}</strong> in booking revenue across {{ forecastMonths }}.
               </template>
               <template v-else>
@@ -180,7 +184,7 @@ import {
 } from '../forecastFacts';
 import { useForecast } from '../composables/useForecast';
 import { useQueryState } from '../composables/useQueryState';
-import type { ForecastMeasure } from '../api';
+import type { ForecastData, ForecastMeasure } from '../api';
 import { forecastTitle, isMeasure, measureOf, measures, withUnit } from '../forecastUnits';
 
 const DETAILS_HASH = '#forecast-details';
@@ -220,9 +224,41 @@ const detailsRange = computed(() => {
 // Home reads the business date off the month-so-far figures, which end today.
 const today = computed(() => data.value?.thisMonth?.current.to ?? '');
 
-const headline = computed(() => forecastHeadline(forecast.value));
 const sixMonthTotal = computed(() => forecastTotal(forecast.value));
 const forecastMonths = computed(() => forecastSpan(forecast.value));
+
+// In the demo view, the actual forecast is what the season is measured against.
+const actual = ref<ForecastData | null>(null);
+
+// The seasons share the same busy months, so in the demo view the headline says how they differ.
+const demoHeadline = computed(() => {
+  const total = forecastTotal(actual.value);
+  if (!demoSeason || total <= 0) return null;
+  const change = Math.round((sixMonthTotal.value / total - 1) * 100);
+  return [
+    { text: `After ${demoSeason} months, the next 6 months are forecast ` },
+    { text: change === 0 ? 'level' : `${Math.abs(change)}% ${change > 0 ? 'higher' : 'lower'}`, strong: true },
+    { text: ', at ' },
+    { text: withUnit(sixMonthTotal.value, measure.value), strong: true },
+    { text: '.' },
+  ];
+});
+const headline = computed(() => demoHeadline.value ?? forecastHeadline(forecast.value));
+
+// A good and a slow season are drawn on one scale, or each would fill the chart and look the same.
+const demoAxis = computed(() => {
+  const data = actual.value;
+  return data ? 1.75 * Math.max(0, ...data.history.map((h) => h.value), ...data.steps.map((s) => s.value)) : 0;
+});
+
+async function loadActual() {
+  if (!demoSeason) return;
+  const asked = measure.value;
+  actual.value = null;
+  const result = await api.forecastActual(asked).catch(() => null);
+  if (asked === measure.value) actual.value = result;
+}
+
 const gap = computed(() => unrecordedMonths(forecast.value, today.value));
 
 const forecastBasis = computed(() => {
@@ -304,7 +340,7 @@ async function load() {
   loading.value = true;
   error.value = '';
   try {
-    const [dashboard] = await Promise.all([api.dashboard(), loadForecast()]);
+    const [dashboard] = await Promise.all([api.dashboard(), loadForecast(), loadActual()]);
     data.value = dashboard;
   } catch (err: unknown) {
     error.value = describeError(err, 'Check the connection, then try again.');
@@ -317,6 +353,8 @@ async function load() {
 watch(() => route.hash, (hash) => {
   if (hash === DETAILS_HASH && !detailsOpen.value && forecast.value?.ok) void openDetails();
 });
+
+watch(measure, loadActual);
 
 onMounted(load);
 </script>

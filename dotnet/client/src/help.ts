@@ -199,7 +199,7 @@ export const helpTopics: HelpTopic[] = [
       {
         kind: 'list',
         items: [
-          'The last 3 months and the running one are made up from your own records. Earlier months stay as recorded.',
+          'The bookings are made up from your own records: steady growth for Good months, a steady fall for Slow months.',
           'The forecast is the same Holt-Winters method, run on the made-up months.',
           'Nothing can be saved in the demo view, and files you download from it are named demo.',
         ],
