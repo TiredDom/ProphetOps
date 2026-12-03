@@ -1,5 +1,9 @@
 <template>
   <AppShell title="Home">
+    <template v-if="!demoSeason" #actions>
+      <span class="demo-label" aria-hidden="true">Demo view</span>
+      <DemoSwitch />
+    </template>
     <div class="home-page">
       <div v-if="loading" class="home-page" aria-busy="true" aria-label="Loading home">
         <section class="content-panel">
@@ -153,6 +157,7 @@
 import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import AppShell from '../components/AppShell.vue';
+import DemoSwitch from '../components/DemoSwitch.vue';
 import ForecastDetails from '../components/ForecastDetails.vue';
 import ForecastOverviewCard from '../components/ForecastOverviewCard.vue';
 import Skeleton from '../components/Skeleton.vue';
@@ -161,6 +166,7 @@ import ActivityFeed from '../components/home/ActivityFeed.vue';
 import AttentionInbox from '../components/home/AttentionInbox.vue';
 import MonthScoreboard from '../components/home/MonthScoreboard.vue';
 import { api, describeError, type DashboardData } from '../api';
+import { demoSeason } from '../demoView';
 import { pesoCompact } from '../format';
 import { formatConcisePeso, type DecisionRecommendation } from '../forecastChart';
 import {
@@ -321,6 +327,12 @@ onMounted(load);
   gap: 20px;
 }
 
+.demo-label {
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+
 .panel-heading {
   color: var(--color-text-primary);
   font-size: var(--text-md);
@@ -426,6 +438,12 @@ onMounted(load);
   text-decoration: underline;
   text-underline-offset: 3px;
   white-space: nowrap;
+}
+
+@media (max-width: 640px) {
+  .page-actions .demo-label {
+    flex: 1 1 100%;
+  }
 }
 
 @media (max-width: 760px) {

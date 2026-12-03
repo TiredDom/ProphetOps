@@ -88,6 +88,11 @@
       <polyline points="7.5 10.5 12 15 16.5 10.5" />
       <path d="M5 15.5V19h14v-3.5" />
     </template>
+    <template v-else-if="name === 'logout'">
+      <path d="M13.5 4.5H7A1.5 1.5 0 0 0 5.5 6v12A1.5 1.5 0 0 0 7 19.5h6.5" />
+      <line x1="10.5" y1="12" x2="19.5" y2="12" />
+      <polyline points="16 8.5 19.5 12 16 15.5" />
+    </template>
     <template v-else-if="name === 'image'">
       <rect x="3.5" y="5" width="17" height="14" rx="2" />
       <circle cx="9" cy="10" r="1.6" />
@@ -164,6 +169,7 @@ export type UiIconName =
   | 'sort'
   | 'more'
   | 'download'
+  | 'logout'
   | 'image'
   | 'close'
   | 'printer'

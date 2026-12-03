@@ -277,4 +277,38 @@ test('Search, help and keyboard shortcuts', async (t) => {
     assert.equal(await panel.locator('.report-bar-row:visible').count(), 7);
     await page.close();
   });
+
+  await t.test('7. The page holds still behind Help, and / only searches a list', async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 420 } });
+    await route(page);
+    await page.goto(`${BASE_URL}/bookings`);
+    await page.locator('.records-panel').waitFor();
+    assert.ok(await page.evaluate(() => document.documentElement.scrollHeight > window.innerHeight), 'The page is taller than the window');
+
+    await page.getByRole('button', { name: 'Help & shortcuts' }).click();
+    const help = page.getByRole('dialog', { name: 'Help' });
+    await help.waitFor();
+    await page.mouse.move(300, 300);
+    await page.mouse.wheel(0, 800);
+    await page.mouse.move(1300, 300);
+    await page.mouse.wheel(0, 4000);
+    await page.waitForTimeout(250);
+    assert.equal(await page.evaluate(() => window.scrollY), 0, 'Neither the dimmed page nor the end of Help scrolls the page');
+
+    await page.keyboard.press('Escape');
+    await help.waitFor({ state: 'detached' });
+    await page.mouse.move(700, 300);
+    await page.mouse.wheel(0, 800);
+    await page.waitForTimeout(250);
+    assert.ok(await page.evaluate(() => window.scrollY) > 0, 'The page scrolls again once Help closes');
+
+    await page.goto(`${BASE_URL}/home`);
+    await page.getByRole('heading', { level: 1, name: 'Home' }).waitFor();
+    await page.keyboard.press('/');
+    await page.waitForTimeout(250);
+    assert.equal(await page.getByRole('dialog', { name: 'Search and go' }).count(), 0, 'Home has no list, so / does nothing');
+    await page.keyboard.press('Control+k');
+    await page.getByRole('dialog', { name: 'Search and go' }).waitFor();
+    await page.close();
+  });
 });
