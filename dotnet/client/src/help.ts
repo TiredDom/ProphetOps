@@ -173,11 +173,39 @@ export const helpTopics: HelpTopic[] = [
           'It needs at least 24 months of records to tell the seasonal pattern from the trend.',
           'If recent months have no bookings, the forecast works from the last month that has them, and says so. Record those months to bring it up to date.',
           'Counts are by booking date, for the whole agency.',
+          'It is worked out again whenever bookings change. The running month joins in once it is over.',
           'It does not forecast expenses, cash, profit, or individual packages. The cost scenario and each package’s expected demand are built on it with a stated assumption.',
         ],
       },
     ],
     related: ['forecast-accuracy', 'forecast-in-words', 'forecast-decisions', 'glossary'],
+  },
+  {
+    id: 'demo-view',
+    title: 'Show the app after good or slow months',
+    summary: 'A demo of the whole app, forecast included, that never touches the records.',
+    pages: ['/home'],
+    access: '/home',
+    keywords: 'demo view simulate simulation what if scenario good bad slow months season present presentation test',
+    blocks: [
+      {
+        kind: 'steps',
+        items: [
+          'On Home, choose Good months or Slow months beside Demo view.',
+          'Open any page. Bookings, packages, expenses, reports and the forecast all show that season.',
+          'Choose Actual in the banner to go back to the real records.',
+        ],
+      },
+      {
+        kind: 'list',
+        items: [
+          'The last 3 months and the running one are made up from your own records. Earlier months stay as recorded.',
+          'The forecast is the same Holt-Winters method, run on the made-up months.',
+          'Nothing can be saved in the demo view, and files you download from it are named demo.',
+        ],
+      },
+    ],
+    related: ['read-forecast'],
   },
   {
     id: 'forecast-accuracy',
@@ -485,8 +513,8 @@ export const helpTopics: HelpTopic[] = [
       {
         kind: 'keys',
         items: [
-          [['Ctrl', 'K'], 'Search and jump anywhere'],
-          [['/'], 'Search the list on this page'],
+          [['Ctrl', 'K'], 'Search everything, from any page'],
+          [['/'], 'Search the list on Bookings, Packages, Expenses or Team & access'],
           [['N'], 'Add a record on this page'],
           [['E'], 'Edit the record that is open'],
           [['G', 'then', 'H'], 'Go to Home (B Bookings, P Packages, E Expenses, R Reports, T Team)'],

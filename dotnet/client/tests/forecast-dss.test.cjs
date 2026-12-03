@@ -412,4 +412,27 @@ test('The forecast leads Home and follows into the record pages', async (t) => {
     assert.ok(await bookingsBand.getByRole('button', { name: 'Show details' }).isVisible());
     await context.close();
   });
+
+  await t.test('13. The demo view is picked on Home, stays marked on every page, and ends with Actual', async () => {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const page = await context.newPage();
+    await route(page);
+    const season = async () => (await context.cookies()).find((c) => c.name === 'prophetops-demo')?.value ?? null;
+
+    await page.goto(`${BASE_URL}/home`);
+    await page.getByRole('button', { name: 'Good months' }).click();
+    await page.locator('.demo-banner').waitFor();
+    assert.equal(await season(), 'good', 'The server is told which season to answer with');
+    assert.equal(await page.getByRole('group', { name: 'Demo view' }).count(), 1, 'One switch at a time');
+
+    await page.goto(`${BASE_URL}/bookings`);
+    assert.ok(squash(await page.locator('.demo-banner').innerText()).includes('Demo view: good months.'));
+    await page.getByRole('button', { name: 'Slow months' }).click();
+    await page.locator('.demo-banner', { hasText: 'slow months' }).waitFor();
+
+    await page.getByRole('button', { name: 'Actual' }).click();
+    await page.locator('.demo-banner').waitFor({ state: 'detached' });
+    assert.equal(await season(), null);
+    await context.close();
+  });
 });

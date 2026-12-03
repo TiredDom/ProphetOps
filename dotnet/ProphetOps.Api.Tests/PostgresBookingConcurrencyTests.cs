@@ -42,6 +42,26 @@ public sealed class PostgresBookingConcurrencyTests
     }
 
     [PostgresFact]
+    public async Task Postgres_records_can_be_read_in_the_demo_view()
+    {
+        await using var fixture = await OpenMigratedFixture();
+        using var factory = new PostgresConcurrentFactory(fixture.ConnectionString!);
+        using var client = await AuthenticatedClient.Login(factory);
+        (await client.PostAsJsonAsync("/api/bookings", Booking("PG-DEMO"))).EnsureSuccessStatusCode();
+
+        foreach (var season in new[] { DemoSeason.Good, DemoSeason.Slow })
+            foreach (var path in new[] { "dashboard", "bookings", "inventory", "expenses", "reports", "forecast", "activity" })
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Get, $"/api/{path}");
+                request.Headers.Add("Cookie", $"{DemoViewMiddleware.CookieName}={season}");
+                using var response = await client.SendAsync(request);
+                Assert.True(response.IsSuccessStatusCode, $"{season} {path}: {response.StatusCode}");
+            }
+
+        factory.Read(db => Assert.Single(db.Bookings));
+    }
+
+    [PostgresFact]
     public async Task Postgres_concurrent_owner_suspensions_keep_an_active_owner()
     {
         await using var fixture = await OpenMigratedFixture();

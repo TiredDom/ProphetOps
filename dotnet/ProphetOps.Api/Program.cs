@@ -64,6 +64,11 @@ builder.Services.AddDbContext<AppDbContext>((sp, options) =>
     var database = sp.GetRequiredService<DatabaseRuntimeOptions>();
     DatabaseConfiguration.Configure(options, database.Provider, database.ConnectionString, database.MigrationsAssembly);
 });
+// A request in the demo view reads a temporary copy; every other request reads the real records.
+builder.Services.AddSingleton<DemoDatabases>();
+builder.Services.AddScoped<DemoDatabase>();
+builder.Services.AddScoped(sp => new AppDbContext(
+    sp.GetRequiredService<DemoDatabase>().Options ?? sp.GetRequiredService<DbContextOptions<AppDbContext>>()));
 builder.Services.AddScoped<StaffCookieEvents>();
 builder.Services.AddScoped<MutationTransaction>();
 builder.Services.AddScoped<BookingMutationService>();
@@ -376,6 +381,8 @@ app.Use(async (context, next) =>
     }
     await next();
 });
+
+app.UseMiddleware<DemoViewMiddleware>();
 
 app.MapGet(CloudflareAccessOptions.HealthPath, () => Results.Json(new { status = "ok" }));
 app.MapGet(CloudflareAccessOptions.ReadyPath, async (IServiceProvider services, CancellationToken cancellationToken) =>

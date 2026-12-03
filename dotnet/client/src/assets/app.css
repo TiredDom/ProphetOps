@@ -68,6 +68,7 @@
     --color-on-shell-muted: #C3D0E6;
     --color-on-shell-warning: #F3CF86;
     --color-on-shell-danger: #F4A3A0;
+    --tint-danger-on-shell: rgba(244, 163, 160, 0.14);
 
     /* Data series: one navy family for shares of a whole, slate for costs */
     --color-series-1: #16346B;
@@ -388,6 +389,13 @@ html {
     height: 20px;
 }
 
+/* Log out sits with the other account rows, and turns red only when it is about to be used. */
+.sidebar-logout:hover:not(:disabled),
+.sidebar-logout:focus-visible {
+    color: var(--color-on-shell-danger);
+    background: var(--tint-danger-on-shell);
+}
+
 .sidebar-logout:disabled {
     opacity: 0.65;
     cursor: wait;
@@ -494,7 +502,8 @@ html {
     line-height: 18px;
 }
 
-.sidebar-account-link .ui-icon {
+.sidebar-account-link .ui-icon,
+.sidebar-logout .ui-icon {
     font-size: 20px;
 }
 
@@ -710,6 +719,17 @@ html {
     .sidebar-logout:hover {
         background: var(--color-surface-hover);
         color: var(--color-text-primary);
+    }
+
+    .sidebar-logout,
+    .sidebar-logout:hover:not(:disabled),
+    .sidebar-logout:focus-visible {
+        color: var(--color-danger-ink);
+    }
+
+    .sidebar-logout:hover:not(:disabled),
+    .sidebar-logout:focus-visible {
+        background: var(--tone-danger-surface);
     }
 
     .sidebar-account-link.active {

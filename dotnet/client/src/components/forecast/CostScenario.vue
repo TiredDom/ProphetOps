@@ -559,6 +559,10 @@ function joinNames(names: string[]): string {
     flex-basis: 100%;
     justify-content: flex-start;
   }
+
+  .summary-chip {
+    white-space: normal;
+  }
 }
 
 @media (max-width: 640px) {

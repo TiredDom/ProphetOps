@@ -80,13 +80,15 @@
         </button>
 
         <button class="sidebar-logout" type="button" :disabled="signingOut" @click="signOut">
-          {{ signingOut ? 'Logging out…' : 'Log out' }}
+          <UiIcon name="logout" class="nav-item-icon" />
+          <span>{{ signingOut ? 'Logging out…' : 'Log out' }}</span>
         </button>
         <p v-if="signOutError" class="sidebar-account-error" role="alert">{{ signOutError }}</p>
       </footer>
     </aside>
 
     <main id="main-content" class="main-panel" tabindex="-1">
+      <DemoBanner v-if="canSeeForecast(state.user?.role)" />
       <header class="page-header">
         <h1 class="page-title">{{ title }}</h1>
 
@@ -139,7 +141,8 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useAuth } from '../stores/auth';
-import { accountLinksFor, canAccess, navFor } from '../nav';
+import { accountLinksFor, canAccess, canSeeForecast, navFor } from '../nav';
+import { demoSeason, leaveDemoView } from '../demoView';
 import { useMediaQuery } from '../composables/useMediaQuery';
 import { useModalFocus } from '../composables/useModalFocus';
 import { closePalette, openHelp, openPalette, useHelpState } from '../composables/useHelp';
@@ -148,6 +151,7 @@ import { useBusinessDate } from '../composables/useBusinessDate';
 import { isTypingTarget, modKey, openOverlays, overlayOpen } from '../keyboard';
 import { useRecentsFor } from '../recents';
 import CommandPalette from './CommandPalette.vue';
+import DemoBanner from './DemoBanner.vue';
 import HelpPanel from './HelpPanel.vue';
 import NavIcon from './NavIcon.vue';
 import UiIcon from './UiIcon.vue';
@@ -267,10 +271,12 @@ function onShortcut(event: KeyboardEvent) {
 
   switch (key) {
     case '/': {
-      event.preventDefault();
+      // Only the list on this page; Ctrl+K is the search for everything.
       const search = document.querySelector<HTMLInputElement>('.main-panel .search-field input');
-      if (search) search.focus();
-      else openPalette();
+      if (search) {
+        event.preventDefault();
+        search.focus();
+      }
       break;
     }
     case '?':
@@ -316,6 +322,11 @@ async function signOut() {
   try {
     await logout();
     accountOpen.value = false;
+    leaveDemoView();
+    if (demoSeason) {
+      window.location.assign('/login');
+      return;
+    }
     await router.replace('/login');
   } catch {
     signOutError.value = 'Unable to log out. Please try again.';

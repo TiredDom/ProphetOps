@@ -1,3 +1,5 @@
+import { demoSeasonChanged } from './demoView';
+
 export interface AuthUser {
   name: string;
   email: string;
@@ -613,6 +615,9 @@ function csrfHeaders(): Record<string, string> {
 }
 
 async function request<T>(method: string, url: string, body?: unknown): Promise<T> {
+  // Figures from two views must not meet on one page; saving is left to the server to refuse.
+  if (method === 'GET' && demoSeasonChanged()) window.location.reload();
+
   const headers: Record<string, string> = {};
   if (body) headers['Content-Type'] = 'application/json';
   if (method !== 'GET' && method !== 'HEAD') Object.assign(headers, csrfHeaders());

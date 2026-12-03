@@ -217,6 +217,8 @@ defineExpose({ requestClose });
 .slide-drawer-body {
   flex: 1;
   overflow-y: auto;
+  /* Reaching the end of the panel does not carry on into the page behind it. */
+  overscroll-behavior: contain;
   padding: var(--space-6);
 }
 
