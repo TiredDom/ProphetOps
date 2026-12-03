@@ -13,7 +13,8 @@ public class TravelPackage
     public int AvailableSlots { get; set; }
     public int SoldCount { get; set; }
     public int ReservedCount { get; set; }
-    public string Status { get; set; } = "Normal";
+    /// Was set by hand; SlotAlerts works it out now. Kept so existing databases need no change.
+    private string Status { get; set; } = "Normal";
     public string? ImagePath { get; set; }
     public DateOnly? LastUpdatedAt { get; set; }
 

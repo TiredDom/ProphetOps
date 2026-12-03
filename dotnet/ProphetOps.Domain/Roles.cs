@@ -6,19 +6,22 @@ public static class Roles
     public const string Admin = "Admin";
     public const string Staff = "Staff";
 
+    /// Correcting records: voiding, restoring, reopening, refunds, agreed prices, and packages.
+    public const string ManageRecords = "Manage Records";
+
     public static readonly IReadOnlyList<string> All = new[] { OwnerManagement, Admin, Staff };
 
     private static readonly Dictionary<string, string[]> Permissions = new()
     {
-        [OwnerManagement] = new[] { "Dashboard", "Bookings", "Package Catalog", "Expenses", "Analytics", "Forecast", "Reports", "Users" },
-        [Admin] = new[] { "Dashboard", "Bookings", "Package Catalog", "Expenses", "Analytics", "Forecast", "Reports" },
+        [OwnerManagement] = new[] { "Dashboard", "Bookings", "Package Catalog", "Expenses", "Analytics", "Forecast", "Reports", ManageRecords, "Users" },
+        [Admin] = new[] { "Dashboard", "Bookings", "Package Catalog", "Expenses", "Analytics", "Forecast", "Reports", ManageRecords },
         [Staff] = new[] { "Bookings", "Package Catalog" },
     };
 
     private static readonly Dictionary<string, string> DefaultPaths = new()
     {
-        [OwnerManagement] = "/dashboard",
-        [Admin] = "/dashboard",
+        [OwnerManagement] = "/home",
+        [Admin] = "/home",
         [Staff] = "/bookings",
     };
 
@@ -26,7 +29,7 @@ public static class Roles
     {
         [OwnerManagement] = "Full access, including managing accounts.",
         [Admin] = "Everything except managing accounts.",
-        [Staff] = "Bookings and package catalog only.",
+        [Staff] = "Records, moves along, cancels and rebooks bookings. Can see packages.",
     };
 
     public static bool CanAccess(string? role, string label) =>

@@ -42,7 +42,6 @@ public class PackageCsvTests : IDisposable
         Assert.Equal("3D2N", row.Duration);
         Assert.Equal("Hotel, dives, transfers", row.Inclusions);
         Assert.Equal(10, row.Slots);
-        Assert.Equal("Low", row.Status);
         Assert.Equal(2, row.Line);
     }
 
@@ -98,28 +97,14 @@ public class PackageCsvTests : IDisposable
     }
 
     [Fact]
-    public void Refuses_a_status_it_does_not_know()
+    public void Ignores_a_status_column_because_the_status_comes_from_the_slots()
     {
         var result = PackageCsv.Parse(
             "package,destination,price,status\n"
             + "Siquijor Dive Package,Siquijor,15000,Sold Out\n");
 
-        Assert.Empty(result.Rows);
-        var problem = Assert.Single(result.Problems);
-        Assert.Equal(2, problem.Line);
-        Assert.Contains("'Sold Out' is not a package status", problem.Reason);
-        Assert.Contains("Normal, Low, or Critical", problem.Reason);
-    }
-
-    [Fact]
-    public void Reads_a_status_whatever_its_casing_and_writes_it_properly()
-    {
-        var result = PackageCsv.Parse(
-            "package,destination,price,status\n"
-            + "Siquijor Dive Package,Siquijor,15000,critical\n");
-
         Assert.Empty(result.Problems);
-        Assert.Equal("Critical", Assert.Single(result.Rows).Status);
+        Assert.Single(result.Rows);
     }
 
     [Fact]
@@ -297,7 +282,7 @@ public class PackageCsvTests : IDisposable
         using var scope = _factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var package = db.TravelPackages.Single(p => p.Code == code);
-        Assert.Equal(DateOnly.FromDateTime(DateTime.UtcNow), package.LastUpdatedAt);
+        Assert.Equal(scope.ServiceProvider.GetRequiredService<IBusinessClock>().Today, package.LastUpdatedAt);
     }
 
     [Fact]
@@ -389,24 +374,24 @@ public class PackageCsvTests : IDisposable
     }
 
     [Fact]
-    public async Task Staff_can_import_packages_because_the_role_matrix_hands_them_the_catalog()
+    public async Task Staff_can_see_packages_but_not_import_them()
     {
         Assert.True(Roles.CanAccess(Roles.Staff, "Package Catalog"));
 
         var client = await SignedIn("staff@prophetops.local", "staff123");
         var response = await client.PostAsync("/api/import/packages/preview", Upload(Sheet(OneGoodRow)));
 
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
     }
 
     [Fact]
-    public void Package_import_asks_for_the_catalog_permission_not_the_controller_booking_one()
+    public void Package_import_asks_for_the_record_managing_permission_not_the_controller_booking_one()
     {
         foreach (var name in new[] { nameof(ImportController.PreviewPackages), nameof(ImportController.CommitPackages) })
         {
             var action = typeof(ImportController).GetMethod(name)!;
             var attribute = Assert.Single(action.GetCustomAttributes<AuthorizeAttribute>());
-            Assert.Equal("Package Catalog", attribute.Policy);
+            Assert.Equal(Roles.ManageRecords, attribute.Policy);
         }
     }
 }

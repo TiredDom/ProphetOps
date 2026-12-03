@@ -96,7 +96,6 @@ public class AuditCoverageTests : IDisposable
             availableSlots = 8,
             soldCount = 0,
             reservedCount = 0,
-            status = "Normal",
         }));
         var packageRevision = createdPackage.GetProperty("revision").GetInt32();
 
@@ -111,7 +110,6 @@ public class AuditCoverageTests : IDisposable
             availableSlots = 7,
             soldCount = 1,
             reservedCount = 0,
-            status = "Low",
             revision = packageRevision,
         }));
         packageRevision = updatedPackage.GetProperty("revision").GetInt32();
@@ -193,7 +191,6 @@ public class AuditCoverageTests : IDisposable
             availableSlots = 1,
             soldCount = 0,
             reservedCount = 0,
-            status = "Normal",
         })).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/expenses", new
         {
@@ -259,7 +256,7 @@ public class AuditCoverageTests : IDisposable
         (await client.PostAsJsonAsync("/api/bookings/bulk", new
         {
             ids = new[] { "BKG-AUDIT-BULK" },
-            action = "confirm",
+            action = "reserve",
             revisions = new Dictionary<string, int> { ["BKG-AUDIT-BULK"] = revision },
         })).EnsureSuccessStatusCode();
         var stale = await client.PostAsJsonAsync("/api/bookings/bulk", new
