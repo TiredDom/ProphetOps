@@ -55,6 +55,16 @@ public static class DemandSeriesBuilder
 
     private static readonly DateOnly SampleAnchor = new(2026, 7, 1);
 
+    /// A stray early booking, such as one with a mistyped year, would open the history with years of
+    /// zeros. So it starts after the last gap of a year or more that still leaves enough months.
+    private static DateOnly FirstMonth(IEnumerable<DateOnly> months)
+    {
+        var recorded = months.Order().ToList();
+        for (var i = recorded.Count - MinimumMonths; i > 0; i--)
+            if (recorded[i - 1].AddMonths(SeasonLength) < recorded[i]) return recorded[i];
+        return recorded[0];
+    }
+
     /// Builds the monthly series the forecaster consumes: revenue unless another measure is asked
     /// for. Live history is preferred once it covers MinimumMonths. Sample history is only returned
     /// when the caller explicitly opts in, and only for revenue, because the sample is revenue.
@@ -80,13 +90,14 @@ public static class DemandSeriesBuilder
                 _ => (double)g.Sum(b => (long)b.GrossRevenue),
             });
 
+        var first = lastComplete;
         var liveMonths = 0;
         var filled = 0;
         var live = new List<double>();
 
         if (monthly.Count > 0)
         {
-            var first = monthly.Keys.Min();
+            first = FirstMonth(monthly.Keys);
 
             // Trailing empty months are usually unrecorded rather than genuinely zero, so the series stops
             // at the last month with bookings. Gaps inside the range stay, since dropping them shifts the
@@ -116,7 +127,7 @@ public static class DemandSeriesBuilder
             return new DemandSeries
             {
                 Values = live,
-                LastMonth = new DateOnly(monthly.Keys.Min().Year, monthly.Keys.Min().Month, 1).AddMonths(liveMonths - 1),
+                LastMonth = first.AddMonths(liveMonths - 1),
                 Source = DemandSeriesSource.LiveRecords,
                 Measure = measure,
                 LiveMonthsAvailable = liveMonths,

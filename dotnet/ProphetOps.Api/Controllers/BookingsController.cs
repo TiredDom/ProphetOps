@@ -37,6 +37,7 @@ public class BookingsController : ControllerBase
             .ToList()
             .Select(Dto);
 
+        var alerts = _db.CurrentSlotAlerts();
         var packages = _db.TravelPackages
             .OrderBy(p => p.Code)
             .ToList()
@@ -53,7 +54,7 @@ public class BookingsController : ControllerBase
                 availableSlots = p.AvailableSlots,
                 soldCount = p.SoldCount,
                 reservedCount = p.ReservedCount,
-                status = p.Status,
+                status = alerts.StatusOf(p.AvailableSlots),
             });
 
         return Ok(new { bookings, packages });
@@ -63,8 +64,9 @@ public class BookingsController : ControllerBase
     public IActionResult Store([FromBody] BookingRequest request)
     {
         var errors = Validate(request);
-        if (request.BookingStatus == BookingFlow.Completed)
-            errors["bookingStatus"] = "A new booking starts as Pending, Reserved or Confirmed.";
+        if (request.BookingStatus is not null and not BookingFlow.Pending)
+            errors.TryAdd("bookingStatus", "A new booking starts as Pending, then moves one step at a time.");
+        CheckYear(request, errors);
         if (errors.Count > 0) return BadRequest(errors);
         var packageErrors = ValidatePackageReference(request);
         if (packageErrors.Count > 0) return BadRequest(packageErrors);
@@ -76,6 +78,8 @@ public class BookingsController : ControllerBase
 
         var unusual = UnusualRevenue(request, null);
         if (unusual is not null) return Conflict(new { code = "unusual_revenue", message = unusual });
+        if (Twin(request) is { } twin)
+            return Conflict(new { code = "possible_duplicate", message = $"{twin} has the same client, trip and dates. Save again if this is a separate booking." });
 
         var booking = new Booking();
         Apply(booking, request);
@@ -102,9 +106,13 @@ public class BookingsController : ControllerBase
 
         request = request with { BookingStatus = request.BookingStatus ?? booking.BookingStatus };
         var errors = Validate(request);
+        if (request.Ds != Iso(booking.BookingDate)) CheckYear(request, errors);
         if (errors.Count > 0) return BadRequest(errors);
-        if (StepProblem(booking.BookingStatus, request.BookingStatus, ReadDate(request.TravelDate)) is { } step)
+        if (StepProblem(booking.BookingStatus, request.BookingStatus, ReadDate(request.TravelDate), request.PaymentStatus) is { } step)
             return BadRequest(Problem("bookingStatus", step));
+        if (booking is { BookingStatus: BookingFlow.Completed, PaymentStatus: BookingFlow.Paid }
+            && request is { BookingStatus: BookingFlow.Completed, PaymentStatus: not BookingFlow.Paid })
+            return BadRequest(Problem("paymentStatus", "A completed booking stays paid. An Admin or the Owner can move it back to Confirmed first."));
         if (!ManagesRecords && BookingFlow.IsPriceAgreed(booking.BookingStatus))
         {
             var locked = AgreedChanges(booking, request);
@@ -371,7 +379,7 @@ public class BookingsController : ControllerBase
     }
 
     /// Steps are taken one at a time, and only an Owner or Admin can take one back.
-    private string? StepProblem(string from, string to, DateOnly? travelDate)
+    private string? StepProblem(string from, string to, DateOnly? travelDate, string? payment)
     {
         if (from == to) return null;
         var distance = BookingFlow.Distance(from, to);
@@ -379,7 +387,8 @@ public class BookingsController : ControllerBase
         if (distance == -1) return ManagesRecords ? null : "Only an Admin or the Owner can move a booking back a step.";
         if (to != BookingFlow.Completed) return null;
         if (travelDate is null) return "Add the travel date before completing this booking.";
-        return travelDate > _clock.Today ? "The travel date has not come yet, so this booking cannot be completed." : null;
+        if (travelDate > _clock.Today) return "The travel date has not come yet, so this booking cannot be completed.";
+        return payment == BookingFlow.Paid ? null : "This booking is not fully paid yet, so it cannot be completed.";
     }
 
     private static Dictionary<string, string> AgreedChanges(Booking booking, BookingRequest request)
@@ -449,7 +458,7 @@ public class BookingsController : ControllerBase
         {
             var problem = bookings.Select(b => BookingFlow.Distance(b.BookingStatus, step) < 0
                 ? $"Booking {b.Code} is already {b.BookingStatus.ToLowerInvariant()}."
-                : StepProblem(b.BookingStatus, step, b.TravelDate)).FirstOrDefault(p => p is not null);
+                : StepProblem(b.BookingStatus, step, b.TravelDate, b.PaymentStatus)).FirstOrDefault(p => p is not null);
             if (problem is not null) return BadRequest(Problem("bookingStatus", problem));
         }
         foreach (var booking in bookings)
@@ -508,6 +517,8 @@ public class BookingsController : ControllerBase
             errors["ds"] = "Choose the booking date.";
         if (string.IsNullOrWhiteSpace(request.Client))
             errors["client"] = "Enter the client or agency partner.";
+        else if (request.Client.Length > 120)
+            errors["client"] = "Keep the name to 120 letters or fewer.";
         if (string.IsNullOrWhiteSpace(request.Destination))
             errors["destination"] = "Enter the destination.";
         if (string.IsNullOrWhiteSpace(request.Package))
@@ -527,6 +538,28 @@ public class BookingsController : ControllerBase
                 errors["travelDate"] = "The travel date is before the booking date.";
         }
         return errors;
+    }
+
+    private const int OldestYears = 5;
+
+    /// Catches a mistyped year. Importing a file is the way to add older history.
+    private void CheckYear(BookingRequest request, Dictionary<string, string> errors)
+    {
+        if (DateOnly.TryParse(request.Ds, out var booked) && booked < _clock.Today.AddYears(-OldestYears))
+            errors["ds"] = $"This is more than {OldestYears} years ago. Check the year.";
+    }
+
+    /// The code of a booking this one looks like a second copy of.
+    private string? Twin(BookingRequest request)
+    {
+        if (request.ConfirmDuplicate) return null;
+        var booked = DateOnly.Parse(request.Ds!);
+        var travel = ReadDate(request.TravelDate);
+        var client = request.Client!.Trim();
+        return _db.Bookings.Where(Booking.Counted)
+            .Where(b => b.BookingDate == booked && b.TravelDate == travel && b.PackageName == request.Package)
+            .AsEnumerable()
+            .FirstOrDefault(b => b.Client.Trim().Equals(client, StringComparison.OrdinalIgnoreCase))?.Code;
     }
 
     private const int UnusualMultiple = 5;

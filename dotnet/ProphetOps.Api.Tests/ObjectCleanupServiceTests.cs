@@ -140,7 +140,6 @@ public sealed class ObjectCleanupServiceTests
                 AvailableSlots = 1,
                 SoldCount = 0,
                 ReservedCount = 0,
-                Status = "Normal",
                 ImagePath = key,
             });
             await db.SaveChangesAsync();

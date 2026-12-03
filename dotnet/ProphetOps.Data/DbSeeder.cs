@@ -159,7 +159,6 @@ public static class DbSeeder
                 AvailableSlots = Int(p, "available_slots"),
                 SoldCount = Int(p, "sold_count"),
                 ReservedCount = Int(p, "reserved_count"),
-                Status = Str(p, "status"),
                 LastUpdatedAt = DateN(p, "last_updated_at"),
             });
         }

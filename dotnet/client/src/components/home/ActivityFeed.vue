@@ -107,6 +107,7 @@ const nouns: Record<string, string> = {
   Booking: 'booking',
   Expense: 'expense',
   TravelPackage: 'package',
+  SlotAlerts: 'setting',
   User: 'account',
 };
 

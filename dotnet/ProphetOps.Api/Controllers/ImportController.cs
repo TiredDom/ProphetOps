@@ -212,7 +212,6 @@ public class ImportController : ControllerBase
                 BasePrice = row.Price,
                 Inclusions = row.Inclusions,
                 AvailableSlots = row.Slots,
-                Status = row.Status,
                 LastUpdatedAt = today,
             };
 

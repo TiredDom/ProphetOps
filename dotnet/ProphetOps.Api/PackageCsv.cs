@@ -8,8 +8,7 @@ public record PackageCsvRow(
     string? Code,
     string? Duration,
     string? Inclusions,
-    int Slots,
-    string Status);
+    int Slots);
 
 public record PackageCsvResult(
     IReadOnlyList<PackageCsvRow> Rows,
@@ -23,8 +22,6 @@ public static class PackageCsv
     public const int MaxRows = 2000;
 
     private static readonly string[] RequiredColumns = { "package", "destination", "price" };
-
-    private static readonly string[] Statuses = { "Normal", "Low", "Critical" };
 
     public static PackageCsvResult Parse(string? content)
     {
@@ -121,15 +118,6 @@ public static class PackageCsv
                     reasons.Add("The slot count must be zero or more.");
             }
 
-            var statusText = Value("status");
-            var status = Statuses[0];
-            if (statusText.Length > 0)
-            {
-                var match = Statuses.FirstOrDefault(s => s.Equals(statusText, StringComparison.OrdinalIgnoreCase));
-                if (match is null) reasons.Add($"'{statusText}' is not a package status. Use {Csv.Or(Statuses)}.");
-                else status = match;
-            }
-
             var code = Value("code");
             if (code.Length > 0 && usedCodes.TryGetValue(code, out var earlierCode))
                 reasons.Add($"The code '{code}' is already used on line {earlierCode} of this file.");
@@ -151,8 +139,7 @@ public static class PackageCsv
                 Csv.Optional(code),
                 Csv.Optional(Value("duration")),
                 Csv.Optional(Value("inclusions")),
-                slots,
-                status));
+                slots));
         }
 
         return new PackageCsvResult(rows, problems, warnings);

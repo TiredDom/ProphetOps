@@ -73,10 +73,9 @@ public class DashboardController : ControllerBase
             : "";
         var peakValue = peak?.Value ?? 0;
 
-        var lowStock = packages.Where(p => p.Status == "Low" || p.Status == "Critical").ToList();
-        if (lowStock.Count == 0)
-            lowStock = packages.Where(p => p.AvailableSlots <= 5).ToList();
-        var lowStockPackages = lowStock
+        var alerts = _db.CurrentSlotAlerts();
+        var lowStockPackages = packages
+            .Where(p => alerts.StatusOf(p.AvailableSlots) != "Normal")
             .OrderBy(p => p.AvailableSlots)
             .Select(p => new
             {
@@ -84,7 +83,7 @@ public class DashboardController : ControllerBase
                 packageName = p.PackageName,
                 destination = p.Destination,
                 availableSlots = p.AvailableSlots,
-                status = p.Status,
+                status = alerts.StatusOf(p.AvailableSlots),
             })
             .ToList();
 

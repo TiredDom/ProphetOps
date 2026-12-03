@@ -1,7 +1,7 @@
 <template>
   <AppShell title="Packages">
     <template #actions>
-      <ActionMenu :items="menuItems" />
+      <ActionMenu v-if="!loading && packages.length === 0" :items="menuItems" />
       <button v-if="canManagePackages" class="primary-button" type="button" aria-keyshortcuts="N" @click="openForm">
         <UiIcon name="plus" />
         Add package
@@ -77,19 +77,21 @@
           </FormField>
 
           <FormField
-            :id="fieldId('status')"
-            label="Status"
-            hint="Low and Critical put it on Home's attention list"
-            :note="theirNote('status')"
-            :note-action="theirNote('status') ? 'Use saved value' : undefined"
-            @note-action="useTheirs('status')"
+            :id="fieldId('duration')"
+            label="Duration"
+            optional
+            :note="theirNote('duration')"
+            :note-action="theirNote('duration') ? 'Use saved value' : undefined"
+            @note-action="useTheirs('duration')"
             v-slot="f"
           >
-            <select :id="f.id" v-model="form.status" :aria-describedby="f.describedBy">
-              <option value="Normal">Normal</option>
-              <option value="Low">Low</option>
-              <option value="Critical">Critical</option>
-            </select>
+            <input
+              :id="f.id"
+              v-model.trim="form.duration"
+              maxlength="80"
+              placeholder="e.g. 3 days, 2 nights"
+              :aria-describedby="f.describedBy"
+            />
           </FormField>
 
           <FormField
@@ -116,25 +118,6 @@
             <datalist id="package-destinations">
               <option v-for="place in destinationNames" :key="place" :value="place"></option>
             </datalist>
-          </FormField>
-
-          <FormField
-            :id="fieldId('duration')"
-            label="Duration"
-            optional
-            wide
-            :note="theirNote('duration')"
-            :note-action="theirNote('duration') ? 'Use saved value' : undefined"
-            @note-action="useTheirs('duration')"
-            v-slot="f"
-          >
-            <input
-              :id="f.id"
-              v-model.trim="form.duration"
-              maxlength="80"
-              placeholder="e.g. 3 days, 2 nights"
-              :aria-describedby="f.describedBy"
-            />
           </FormField>
 
           <FormField
@@ -315,8 +298,8 @@
       <Drawer :open="showImport" title="Import packages from a file" @close="showImport = false">
         <p class="import-hint">
           Export the sheet as a CSV file with the columns package, destination, and price.
-          The columns code (the package ID), duration, inclusions, slots, and status are
-          optional, and extra columns are ignored.
+          The columns code (the package ID), duration, inclusions, and slots are optional,
+          and extra columns are ignored.
         </p>
 
         <p v-if="importError" class="drawer-form-error" role="alert">{{ importError }}</p>
@@ -407,7 +390,7 @@
       <OutlookStrip
         v-if="!loading && packages.length"
         :low-count="lowPackages.length"
-        :low-active="lowOnly"
+        :low-active="filters.stock === 'low'"
         :open-slots="allOpenSlots"
         :short-count="demandReady ? shortPackages.length : null"
         :likely-count="likelyCount"
@@ -440,15 +423,6 @@
         <div class="records-tools">
           <SearchField v-model="filters.q" placeholder="Search name, destination or ID" />
           <button
-            type="button"
-            class="filter-chip"
-            :aria-pressed="lowOnly"
-            @click="filters.stock = lowOnly ? '' : 'low'"
-          >
-            Low on slots
-            <span class="chip-count">{{ count(lowPackages.length) }}</span>
-          </button>
-          <button
             v-if="demandReady"
             type="button"
             class="filter-chip"
@@ -464,7 +438,15 @@
               <option v-for="option in sortOptions" :key="option.key" :value="option.key">{{ option.label }}</option>
             </select>
           </label>
+          <ActionMenu compact label="List options" :items="menuItems" />
         </div>
+
+        <SlotLevelBar
+          :packages="packages"
+          :alerts="alerts"
+          :active="shownStatuses"
+          @pick="pickStatus"
+        />
 
         <p class="records-summary" aria-live="polite">
           <span class="summary-figure"><strong>{{ count(filtered.length) }}</strong> {{ filtered.length === 1 ? 'package' : 'packages' }}</span>
@@ -577,6 +559,15 @@
         </div>
       </section>
 
+      <SlotAlertsDrawer
+        v-if="alerts"
+        :open="showAlerts"
+        :alerts="alerts"
+        :packages="packages"
+        @close="showAlerts = false"
+        @saved="onAlertsSaved"
+      />
+
       <Lightbox :url="lightboxUrl" :caption="lightboxName" @close="lightboxUrl = null" />
     </section>
   </AppShell>
@@ -594,6 +585,8 @@ import SearchField from '../components/SearchField.vue';
 import ListFooter from '../components/ListFooter.vue';
 import Lightbox from '../components/Lightbox.vue';
 import PackageDetail from '../components/PackageDetail.vue';
+import SlotAlertsDrawer from '../components/SlotAlertsDrawer.vue';
+import SlotLevelBar from '../components/SlotLevelBar.vue';
 import SortHeader from '../components/SortHeader.vue';
 import UiIcon from '../components/UiIcon.vue';
 import MoneyField from '../components/MoneyField.vue';
@@ -616,6 +609,7 @@ import {
   type PackageOutlook,
   type PackageRow,
   type PackageInput,
+  type SlotAlerts,
 } from '../api';
 import { count, peso, stateLabel } from '../format';
 import { compareText, nextSort, sortParts, type SortDirection } from '../listing';
@@ -664,6 +658,14 @@ const importable = computed(() => {
 });
 
 const menuItems = computed<ActionMenuItem[]>(() => [
+  ...(canManagePackages.value && alerts.value
+    ? [{
+        label: 'Set slot levels',
+        hint: `Now Critical at ${count(alerts.value.critical)}, Low at ${count(alerts.value.low)}`,
+        icon: 'sliders' as const,
+        run: () => { showAlerts.value = true; },
+      }]
+    : []),
   { label: 'Export packages', hint: 'The whole catalog as a CSV file', icon: 'download', href: '/api/export/packages.csv' },
   ...(canManagePackages.value
     ? [{ label: 'Import from a file', hint: 'Add packages from a CSV sheet', icon: 'upload' as const, run: openImport }]
@@ -683,24 +685,63 @@ const sortOptions = [
 
 const firstDirection: Record<string, SortDirection> = { name: 'asc', price: 'desc', slots: 'asc' };
 
+// What each value of the slots filter shows. Links from Home and search use `low`, which is both.
+const STOCK: Record<string, { label: string; statuses: string[] }> = {
+  low: { label: 'Low on slots', statuses: ['Critical', 'Low'] },
+  critical: { label: 'Critical', statuses: ['Critical'] },
+  'low-only': { label: 'Low', statuses: ['Low'] },
+  normal: { label: 'Normal', statuses: ['Normal'] },
+};
+
 const filters = useQueryState(
   { q: '', stock: '', demand: '', sort: 'name-asc' },
   {
-    stock: (value) => value === 'low',
+    stock: (value) => value in STOCK,
     demand: (value) => value === 'short',
     sort: (value) => sortOptions.some((option) => option.key === value),
   },
 );
 
-const lowOnly = computed(() => filters.stock === 'low');
+const stockLabel = computed(() => STOCK[filters.stock]?.label ?? '');
+const shownStatuses = computed(() => STOCK[filters.stock]?.statuses ?? []);
+
+function pickStatus(status: string) {
+  const only = Object.keys(STOCK).find((key) => STOCK[key].statuses.join() === status) ?? '';
+  filters.stock = filters.stock === only ? '' : only;
+}
+
 const stacked = useMediaQuery('(max-width: 860px)');
 
-// Same rule as the Home attention list: packages flagged Low or Critical, or, when none are
-// flagged, any package with five or fewer slots.
-const lowPackages = computed(() => {
-  const flagged = packages.value.filter((p) => p.status === 'Low' || p.status === 'Critical');
-  return flagged.length > 0 ? flagged : packages.value.filter((p) => p.availableSlots <= 5);
-});
+const lowPackages = computed(() => packages.value.filter((p) => p.status === 'Low' || p.status === 'Critical'));
+
+const alerts = ref<SlotAlerts | null>(null);
+const showAlerts = ref(false);
+
+async function loadAlerts() {
+  try {
+    alerts.value = await api.slotAlerts();
+  } catch {
+    // The statuses still show; only the line explaining them is left out.
+  }
+}
+
+async function onAlertsSaved(saved: SlotAlerts) {
+  const before = alerts.value;
+  alerts.value = saved;
+  showAlerts.value = false;
+  await load();
+  toast.success('Slot levels saved', before ? { action: undoAction(() => undoAlerts(before)) } : undefined);
+}
+
+async function undoAlerts(before: SlotAlerts) {
+  try {
+    alerts.value = await api.saveSlotAlerts(before);
+    await load();
+    toast.success('The earlier slot levels are back');
+  } catch {
+    toast.error('Could not put the earlier levels back. Check the connection, then set them again.');
+  }
+}
 
 // ----- Expected demand, for Owner and Admin -----
 
@@ -752,7 +793,7 @@ async function loadOutlook() {
 
 const filtered = computed(() => {
   const q = filters.q.trim().toLowerCase();
-  let pool = lowOnly.value ? lowPackages.value : packages.value;
+  let pool = stockLabel.value ? packages.value.filter((p) => shownStatuses.value.includes(p.status)) : packages.value;
   if (shortOnly.value) pool = pool.filter(mayRunShort);
   if (!q) return pool;
   return pool.filter((p) =>
@@ -781,11 +822,11 @@ const allOpenSlots = computed(() => packages.value.reduce((sum, p) => sum + p.av
 const soldSlots = computed(() => filtered.value.reduce((sum, p) => sum + p.soldCount, 0));
 const anyPhotos = computed(() => visiblePackages.value.some((p) => p.imageUrl));
 
-const isFiltered = computed(() => filters.q.trim() !== '' || lowOnly.value || shortOnly.value);
+const isFiltered = computed(() => filters.q.trim() !== '' || stockLabel.value !== '' || shortOnly.value);
 
 const scopeText = computed(() => {
   const parts: string[] = [];
-  if (lowOnly.value) parts.push('Low on slots');
+  if (stockLabel.value) parts.push(stockLabel.value);
   if (shortOnly.value) parts.push('May run short');
   const term = filters.q.trim();
   if (term) parts.push(`matching “${term}”`);
@@ -796,12 +837,12 @@ const emptyMessage = computed(() => {
   const q = filters.q.trim();
   if (shortOnly.value) {
     if (q) return `No package that may run short matches “${q}”.`;
-    if (lowOnly.value) return 'No package is both low on slots and expected to run short.';
+    if (stockLabel.value) return `No package is both ${stockLabel.value.toLowerCase()} and expected to run short.`;
     return `No package is expected to run short of slots by ${shortBy.value}.`;
   }
-  if (q && lowOnly.value) return `No package low on slots matches “${q}”.`;
+  if (q && stockLabel.value) return `No package that is ${stockLabel.value.toLowerCase()} matches “${q}”.`;
   if (q) return `Nothing matches “${q}”. Try a different name, ID or destination.`;
-  return 'Every package has slots available.';
+  return filters.stock === 'low' ? 'Every package has slots available.' : `No package is ${stockLabel.value.toLowerCase()} right now.`;
 });
 
 function sortBy(field: string) {
@@ -885,7 +926,6 @@ function usePrice(price: number) {
 const FIELD_LABELS = {
   packageName: 'Package name',
   id: 'Package ID',
-  status: 'Status',
   destination: 'Destination',
   duration: 'Duration',
   basePrice: 'Price per passenger',
@@ -898,7 +938,7 @@ type PackageField = keyof typeof FIELD_LABELS;
 
 const MERGE_KEYS = [
   'packageName', 'destination', 'duration', 'basePrice', 'inclusions',
-  'availableSlots', 'soldCount', 'reservedCount', 'status',
+  'availableSlots', 'soldCount', 'reservedCount',
 ] as const;
 
 const fileInput = ref<HTMLInputElement | null>(null);
@@ -999,7 +1039,6 @@ function packageToInput(p: PackageRow): PackageInput {
     availableSlots: p.availableSlots,
     soldCount: p.soldCount,
     reservedCount: p.reservedCount,
-    status: p.status,
     revision: p.revision,
   };
 }
@@ -1123,7 +1162,6 @@ function blank(): PackageInput {
     availableSlots: 0,
     soldCount: 0,
     reservedCount: 0,
-    status: 'Normal',
     revision: null,
   };
 }
@@ -1202,8 +1240,6 @@ function describeValue(key: PackageField, value: unknown): string {
     case 'soldCount':
     case 'reservedCount':
       return count(Number(value));
-    case 'status':
-      return stateLabel(String(value ?? ''));
     default:
       return value ? `“${String(value)}”` : 'blank';
   }
@@ -1414,8 +1450,7 @@ function samePackage(saved: PackageRow, submitted: PackageInput): boolean {
     && (saved.inclusions ?? '') === (submitted.inclusions ?? '')
     && saved.availableSlots === submitted.availableSlots
     && saved.soldCount === submitted.soldCount
-    && saved.reservedCount === submitted.reservedCount
-    && saved.status === submitted.status;
+    && saved.reservedCount === submitted.reservedCount;
 }
 
 function applyCreatedPackageRecovery(payload: PackageInput): boolean {
@@ -1486,6 +1521,7 @@ function openFromAddress() {
 }
 
 onMounted(async () => {
+  void loadAlerts();
   if (!(await load())) {
     loadError.value = true;
     return;
@@ -1541,6 +1577,7 @@ watch(() => route.query.open, (value) => {
 
 .place-name {
   display: block;
+  overflow-wrap: anywhere;
   color: var(--color-text-primary);
 }
 

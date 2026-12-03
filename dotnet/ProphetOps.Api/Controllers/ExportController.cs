@@ -65,6 +65,7 @@ public class ExportController : ControllerBase
     [Authorize(Policy = "Package Catalog")]
     public IActionResult Packages()
     {
+        var alerts = _db.CurrentSlotAlerts();
         var rows = _db.TravelPackages
             .OrderBy(p => p.Code)
             .ToList()
@@ -79,7 +80,7 @@ public class ExportController : ControllerBase
                 Whole(p.AvailableSlots),
                 Whole(p.SoldCount),
                 Whole(p.ReservedCount),
-                p.Status,
+                alerts.StatusOf(p.AvailableSlots),
             });
 
         return Download("packages",

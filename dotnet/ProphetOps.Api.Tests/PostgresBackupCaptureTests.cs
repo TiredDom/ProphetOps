@@ -629,8 +629,7 @@ public class PostgresBackupCaptureTests : IDisposable
             Destination = "Tokyo",
             AvailableSlots = 5,
             BasePrice = 99999,
-            ImagePath = "packages/tokyo.jpg",
-            Status = "Normal"
+            ImagePath = "packages/tokyo.jpg"
         };
         db.TravelPackages.Add(package);
         db.Users.Add(new User { Name = "Dump User", Email = "dump@prophetops.local", Role = Roles.Admin, PasswordHash = "hash" });

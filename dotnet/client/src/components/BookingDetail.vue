@@ -82,7 +82,7 @@
           </button>
         </template>
         <p v-if="block" id="complete-note" class="detail-note complete-note">
-          {{ block === 'no-date' ? 'Add the travel date to complete this booking.' : `It can be completed from ${formatDate(booking.travelDate ?? '')}, the travel date.` }}
+          {{ blockNote }}
         </p>
       </div>
 
@@ -230,6 +230,11 @@ const canRefund = computed(
 );
 const next = computed(() => (props.booking ? nextStep(props.booking) : null));
 const block = computed(() => (props.booking ? completeBlock(props.booking, props.today) : ''));
+const blockNote = computed(() => {
+  if (block.value === 'no-date') return 'Add the travel date to complete this booking.';
+  if (block.value === 'unpaid') return 'It can be completed once it is fully paid.';
+  return `It can be completed from ${formatDate(props.booking?.travelDate ?? '')}, the travel date.`;
+});
 
 // A different booking, or the panel reopening, starts without a half-finished question.
 watch(

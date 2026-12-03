@@ -820,8 +820,7 @@ public sealed class OperatorRestoreScriptTests : IDisposable
                 PackageName = "Live Restore Package",
                 Destination = "Cebu",
                 AvailableSlots = 20,
-                BasePrice = 120000,
-                Status = "Normal"
+                BasePrice = 120000
             });
             await db.SaveChangesAsync();
         }

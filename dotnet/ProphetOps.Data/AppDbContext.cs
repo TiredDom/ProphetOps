@@ -9,11 +9,15 @@ public class AppDbContext : DbContext
 
     public DbSet<User> Users => Set<User>();
     public DbSet<TravelPackage> TravelPackages => Set<TravelPackage>();
+    public DbSet<SlotAlerts> SlotAlerts => Set<SlotAlerts>();
     public DbSet<Booking> Bookings => Set<Booking>();
     public DbSet<Expense> Expenses => Set<Expense>();
     public DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
     public DbSet<ObjectCleanupEntry> ObjectCleanupEntries => Set<ObjectCleanupEntry>();
     public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
+
+    /// The saved levels, or the usual ones until someone changes them.
+    public SlotAlerts CurrentSlotAlerts() => SlotAlerts.AsNoTracking().FirstOrDefault() ?? new SlotAlerts();
 
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
@@ -58,6 +62,8 @@ public class AppDbContext : DbContext
         }
 
         b.Entity<TravelPackage>().HasIndex(p => p.Code).IsUnique();
+        b.Entity<TravelPackage>().Property<string>("Status");
+        b.Entity<SlotAlerts>().Property(a => a.Id).ValueGeneratedNever();
         b.Entity<TravelPackage>().Property(p => p.Revision).IsConcurrencyToken().HasDefaultValue(1);
         b.Entity<Booking>().Property(p => p.Revision).IsConcurrencyToken().HasDefaultValue(1);
 

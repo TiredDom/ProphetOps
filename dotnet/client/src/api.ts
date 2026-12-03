@@ -204,6 +204,7 @@ export type BookingInput = Omit<
 > & {
   revision?: number | null;
   confirmUnusual?: boolean;
+  confirmDuplicate?: boolean;
 };
 
 export interface PackageRow {
@@ -233,7 +234,12 @@ export interface PackageInput {
   availableSlots: number;
   soldCount: number;
   reservedCount: number;
-  status: string;
+}
+
+/** A package is Low or Critical at this many open slots or fewer. */
+export interface SlotAlerts {
+  low: number;
+  critical: number;
 }
 
 export interface ExpenseRow {
@@ -711,6 +717,8 @@ export const api = {
   bulkBookings: (ids: string[], action: BookingAction, revisions: Record<string, number>) =>
     request<{ updated: number; bookings: Booking[] }>('POST', '/api/bookings/bulk', { ids, action, revisions }),
   packages: () => request<PackageRow[]>('GET', '/api/inventory'),
+  slotAlerts: () => request<SlotAlerts>('GET', '/api/slot-alerts'),
+  saveSlotAlerts: (input: SlotAlerts) => request<SlotAlerts>('PUT', '/api/slot-alerts', input),
   createPackage: (input: PackageInput) => request<PackageRow>('POST', '/api/inventory', input),
   updatePackage: (code: string, input: PackageInput) =>
     request<PackageRow>('PUT', `/api/inventory/${code}`, input),

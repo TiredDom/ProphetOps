@@ -1,6 +1,10 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using ProphetOps.Data;
 using Xunit;
 
 namespace ProphetOps.Api.Tests;
@@ -18,16 +22,21 @@ public class BookingOutcomeTests : IDisposable
     private static object Booking(string id, string status = "Pending", int revenue = 24_000, string payment = "Pending",
         string? travelDate = null, int? revision = null, int passengers = 2, string? packageId = "PKG-101") => new
     {
-        id, ds = "2026-07-12", y = passengers, client = "Outcome Test", packageId, package = "Boracay Group Package",
+        id, ds = "2026-07-12", y = passengers, client = "Outcome " + id, packageId, package = "Boracay Group Package",
         destination = "Boracay", grossRevenue = revenue, paymentStatus = payment, bookingStatus = status,
         entryType = "Package preset", source = "Package preset", travelDate, revision,
     };
 
-    private static async Task<JsonElement> Add(HttpClient client, object booking)
+    /// Records a booking, then puts it straight at the step the test starts from.
+    private async Task Add(HttpClient client, object booking)
     {
-        var response = await client.PostAsJsonAsync("/api/bookings", booking);
-        response.EnsureSuccessStatusCode();
-        return await response.Content.ReadFromJsonAsync<JsonElement>();
+        var body = JsonSerializer.SerializeToNode(booking)!.AsObject();
+        var (code, status) = ((string)body["id"]!, (string)body["bookingStatus"]!);
+        body["bookingStatus"] = "Pending";
+        (await client.PostAsJsonAsync("/api/bookings", body)).EnsureSuccessStatusCode();
+        using var scope = _factory.Services.CreateScope();
+        await scope.ServiceProvider.GetRequiredService<AppDbContext>().Bookings.Where(b => b.Code == code)
+            .ExecuteUpdateAsync(set => set.SetProperty(b => b.BookingStatus, status));
     }
 
     private static async Task<JsonElement> Find(HttpClient client, string code) =>
@@ -75,13 +84,57 @@ public class BookingOutcomeTests : IDisposable
         using var owner = await Owner();
         await Add(owner, Booking("BKG-T1", "Confirmed", passengers: 1));
         await Add(owner, Booking("BKG-T2", "Confirmed", passengers: 1, travelDate: "2099-01-01"));
-        await Add(owner, Booking("BKG-T3", "Confirmed", passengers: 1, travelDate: "2026-07-12"));
+        await Add(owner, Booking("BKG-T3", "Confirmed", passengers: 1, payment: "Paid", travelDate: "2026-07-12"));
 
         Assert.Equal(HttpStatusCode.BadRequest, (await Step(owner, "BKG-T1", "complete", 1)).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await Step(owner, "BKG-T2", "complete", 1)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await Step(owner, "BKG-T3", "complete", 1)).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest,
             (await owner.PostAsJsonAsync("/api/bookings/BKG-T3/cancel", new { reason = "Too late", revision = 2 })).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_trip_is_completed_only_once_it_is_paid_and_stays_paid()
+    {
+        using var owner = await Owner();
+        await Add(owner, Booking("BKG-U1", "Confirmed", passengers: 1, travelDate: "2026-07-12"));
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await Step(owner, "BKG-U1", "complete", 1)).StatusCode);
+        (await Step(owner, "BKG-U1", "paid", 1)).EnsureSuccessStatusCode();
+        (await Step(owner, "BKG-U1", "complete", 2)).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.BadRequest, (await owner.PutAsJsonAsync("/api/bookings/BKG-U1",
+            Booking("BKG-U1", "Completed", passengers: 1, travelDate: "2026-07-12", revision: 3))).StatusCode);
+    }
+
+    [Theory]
+    [InlineData("bookingStatus", "Confirmed", "bookingStatus")]
+    [InlineData("ds", "1990-07-12", "ds")]
+    public async Task A_new_booking_starts_pending_and_with_a_sensible_year(string field, string value, string named)
+    {
+        using var staff = await Staff();
+        var body = JsonSerializer.SerializeToNode(Booking("BKG-N1"))!.AsObject();
+        body[field] = value;
+
+        var refused = await staff.PostAsJsonAsync("/api/bookings", body);
+
+        Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+        Assert.True((await refused.Content.ReadFromJsonAsync<JsonElement>()).TryGetProperty(named, out _));
+    }
+
+    [Fact]
+    public async Task The_same_booking_twice_is_asked_about_before_it_is_saved()
+    {
+        using var staff = await Staff();
+        await Add(staff, Booking("BKG-D1"));
+        var again = JsonSerializer.SerializeToNode(Booking("BKG-D2"))!.AsObject();
+        again["client"] = "outcome bkg-d1 ";
+
+        var asked = await staff.PostAsJsonAsync("/api/bookings", again);
+        Assert.Equal(HttpStatusCode.Conflict, asked.StatusCode);
+        Assert.Equal("possible_duplicate", (await asked.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
+
+        again["confirmDuplicate"] = true;
+        Assert.Equal(HttpStatusCode.OK, (await staff.PostAsJsonAsync("/api/bookings", again)).StatusCode);
     }
 
     [Fact]

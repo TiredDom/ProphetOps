@@ -39,7 +39,7 @@ export const helpTopics: HelpTopic[] = [
           'Pick Ready-made package, or Tailored trip for a quotation of your own.',
           'Choose the package. Each one shows the seats left; a full package cannot be picked.',
           'Enter the client and the number of passengers. The price fills in as passengers × the package price; change it for a discount or extras.',
-          'Add the travel date if it is known, set the payment and booking status, then Save booking.',
+          'Add the travel date if it is known, set the payment status, then Save booking. Every new booking starts as Pending.',
         ],
       },
       {
@@ -48,7 +48,7 @@ export const helpTopics: HelpTopic[] = [
       },
       {
         kind: 'text',
-        text: 'A price far above the usual booking is queried beside the price before it is saved. One mistyped figure would read as a seasonal spike in the forecast for a year.',
+        text: 'A price far above the usual booking is queried beside the price before it is saved, and so is a booking that looks already recorded. One mistyped figure would read as a seasonal spike in the forecast for a year.',
       },
     ],
     related: ['payments', 'change-plans', 'packages'],
@@ -65,7 +65,7 @@ export const helpTopics: HelpTopic[] = [
         kind: 'steps',
         items: [
           'Open the booking from the list. Its steps are at the top: Pending, Reserved, Confirmed, Completed.',
-          'Choose the next step (Mark as reserved, Confirm booking, then Mark as completed once the travel date has come), or Mark as paid.',
+          'Choose the next step (Mark as reserved, Confirm booking, then Mark as completed once the travel date has come and it is paid), or Mark as paid.',
           'For several at once, tick their boxes (shift-click ticks a run of rows; on a phone, tap Select first), then choose Mark as paid or Confirm in the bar at the bottom. Confirm works on reserved bookings.',
           'Changed your mind? Choose Undo on the notice, or press Ctrl+Z (⌘Z on a Mac) while it shows. Only an Admin or the Owner can move a booking back a step.',
         ],
@@ -134,7 +134,7 @@ export const helpTopics: HelpTopic[] = [
     summary: 'What open, sold and reserved slots mean, and how bookings change them.',
     pages: ['/packages'],
     access: '/packages',
-    keywords: 'package slots seats open sold reserved low critical status photo price catalog capacity',
+    keywords: 'package slots seats open sold reserved low critical status threshold alert photo price catalog capacity',
     blocks: [
       {
         kind: 'terms',
@@ -142,7 +142,7 @@ export const helpTopics: HelpTopic[] = [
           ['Open slots', 'Seats still for sale. A booking moves its passengers from open to sold.'],
           ['Sold slots', 'Seats taken by bookings, kept up to date as bookings are recorded, edited or voided.'],
           ['Reserved slots', 'Seats held without a booking, such as an unconfirmed group.'],
-          ['Low and Critical', 'Statuses you set. They put the package on Home’s attention list and under Low on slots.'],
+          ['Low and Critical', 'Worked out from the slots left, using the levels shown above the package list. An Admin or the Owner can change them: choose the three dots above the list, then Set slot levels.'],
         ],
       },
       {
@@ -428,7 +428,7 @@ export const helpTopics: HelpTopic[] = [
         kind: 'steps',
         items: [
           'Save the sheet as a CSV file.',
-          'Choose More, then Import from a file, and pick the file.',
+          'Choose the three dots above the list (or More, when there is no list yet), then Import from a file, and pick the file.',
           'Check the preview: what will be imported, what is already in the system, and any rows that cannot be read. Nothing is saved yet.',
           'Choose Import to add them.',
         ],
@@ -454,9 +454,9 @@ export const helpTopics: HelpTopic[] = [
       {
         kind: 'list',
         items: [
-          'Bookings: More, then Export bookings. Every booking, with voided ones marked.',
-          'Packages: More, then Export packages.',
-          'Expenses, for owners and admins: More, then Export expenses, for the period chosen on the page.',
+          'Bookings: the three dots above the list, then Export bookings. Every booking, with voided ones marked.',
+          'Packages: the three dots above the list, then Export packages.',
+          'Expenses, for owners and admins: the three dots above the list, then Export expenses, for the period chosen on the page.',
           'Reports, for owners and admins: Export CSV, for the period chosen on the page.',
         ],
       },

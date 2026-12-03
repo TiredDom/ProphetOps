@@ -262,7 +262,7 @@ public class BookingApiTests : IDisposable
     }
 
     [Fact]
-    public async Task Bulk_confirm_updates_booking_status()
+    public async Task Bulk_reserve_updates_booking_status()
     {
         var client = await LoginAs("owner@prophetops.local", "owner123");
 
@@ -276,19 +276,19 @@ public class BookingApiTests : IDisposable
             destination = "Cebu",
             grossRevenue = 20000,
             paymentStatus = "Pending",
-            bookingStatus = "Reserved",
+            bookingStatus = "Pending",
             entryType = "Manual quotation",
             source = "Manual quotation",
         })).EnsureSuccessStatusCode();
         var revision = await BookingRevision(client, "BKG-BULK1");
 
         var bulk = await client.PostAsJsonAsync("/api/bookings/bulk",
-            new { ids = new[] { "BKG-BULK1" }, action = "confirm", revisions = new Dictionary<string, int> { ["BKG-BULK1"] = revision } });
+            new { ids = new[] { "BKG-BULK1" }, action = "reserve", revisions = new Dictionary<string, int> { ["BKG-BULK1"] = revision } });
         Assert.Equal(HttpStatusCode.OK, bulk.StatusCode);
 
         var body = await Body(await client.GetAsync("/api/bookings"));
         var created = body.GetProperty("bookings").EnumerateArray()
             .First(b => b.GetProperty("id").GetString() == "BKG-BULK1");
-        Assert.Equal("Confirmed", created.GetProperty("bookingStatus").GetString());
+        Assert.Equal("Reserved", created.GetProperty("bookingStatus").GetString());
     }
 }

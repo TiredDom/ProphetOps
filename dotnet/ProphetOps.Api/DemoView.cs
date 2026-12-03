@@ -137,6 +137,7 @@ public sealed class DemoDatabases : IDisposable
         var bookings = await real.Bookings.AsNoTracking().ToListAsync(cancellationToken);
         var expenses = await real.Expenses.AsNoTracking().ToListAsync(cancellationToken);
         var history = await real.AuditEntries.AsNoTracking().ToListAsync(cancellationToken);
+        var alerts = await real.SlotAlerts.AsNoTracking().ToListAsync(cancellationToken);
         var users = await real.Users.AsNoTracking().ToListAsync(cancellationToken);
         // Names and roles only: the copy never holds anything that signs someone in.
         foreach (var user in users)
@@ -158,6 +159,7 @@ public sealed class DemoDatabases : IDisposable
             demo.AddRange(bookings);
             demo.AddRange(expenses);
             demo.AddRange(history);
+            demo.AddRange(alerts);
             demo.AddRange(users);
             await demo.SaveChangesAsync(cancellationToken);
             return new Copy(stamp, options, connection);

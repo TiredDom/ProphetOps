@@ -34,12 +34,42 @@ public class InventoryController : ControllerBase
     [HttpGet]
     public IActionResult Index()
     {
+        var alerts = _db.CurrentSlotAlerts();
         var packages = _db.TravelPackages
             .OrderBy(p => p.Code)
             .ToList()
-            .Select(Dto);
+            .Select(p => Dto(p, alerts));
 
         return Ok(packages);
+    }
+
+    [HttpGet("/api/slot-alerts")]
+    public IActionResult Alerts()
+    {
+        var alerts = _db.CurrentSlotAlerts();
+        return Ok(new { low = alerts.Low, critical = alerts.Critical });
+    }
+
+    [HttpPut("/api/slot-alerts")]
+    [Authorize(Policy = Roles.ManageRecords)]
+    public IActionResult SetAlerts([FromBody] SlotAlertsRequest request)
+    {
+        var errors = new Dictionary<string, string>();
+        if (request.Critical is < 0 or > 999) errors["critical"] = "Enter a number from 0 to 999.";
+        if (request.Low is < 1 or > 999) errors["low"] = "Enter a number from 1 to 999.";
+        else if (request.Low <= request.Critical) errors["low"] = "Low has to be a higher number than Critical.";
+        if (errors.Count > 0) return BadRequest(errors);
+
+        var alerts = _db.SlotAlerts.FirstOrDefault();
+        if (alerts is null) _db.SlotAlerts.Add(alerts = new SlotAlerts());
+        var changed = AuditLog.Difference(
+            ("Low", alerts.Low, request.Low),
+            ("Critical", alerts.Critical, request.Critical));
+        (alerts.Low, alerts.Critical) = (request.Low, request.Critical);
+        if (changed is not null) AuditLog.Record(_db, User, AuditLog.Updated, "SlotAlerts", "Slot alerts", changed);
+        _db.SaveChanges();
+
+        return Ok(new { low = alerts.Low, critical = alerts.Critical });
     }
 
     [HttpPost]
@@ -58,7 +88,7 @@ public class InventoryController : ControllerBase
             $"{package.PackageName}, {package.AvailableSlots:N0} slots, P{package.BasePrice:N0}");
         _db.SaveChanges();
 
-        return Ok(Dto(package));
+        return Ok(Dto(package, _db.CurrentSlotAlerts()));
     }
 
     [HttpPut("{code}")]
@@ -74,7 +104,7 @@ public class InventoryController : ControllerBase
         if (errors.Count > 0) return BadRequest(errors);
 
         var before = (package.PackageName, package.Destination, package.Duration, package.BasePrice,
-            package.Inclusions, package.AvailableSlots, package.SoldCount, package.ReservedCount, package.Status);
+            package.Inclusions, package.AvailableSlots, package.SoldCount, package.ReservedCount);
         Apply(package, request);
         var changed = AuditLog.Difference(
             ("Name", before.PackageName, package.PackageName),
@@ -84,13 +114,12 @@ public class InventoryController : ControllerBase
             ("Inclusions", before.Inclusions, package.Inclusions),
             ("Available", before.AvailableSlots, package.AvailableSlots),
             ("Sold", before.SoldCount, package.SoldCount),
-            ("Reserved", before.ReservedCount, package.ReservedCount),
-            ("Status", before.Status, package.Status));
+            ("Reserved", before.ReservedCount, package.ReservedCount));
         if (changed is not null)
             AuditLog.Record(_db, User, AuditLog.Updated, "TravelPackage", package.Code, changed);
         _db.SaveChanges();
 
-        return Ok(Dto(package));
+        return Ok(Dto(package, _db.CurrentSlotAlerts()));
     }
 
     [HttpGet("{code}/image")]
@@ -151,7 +180,7 @@ public class InventoryController : ControllerBase
             previous is null ? "Photo uploaded" : "Photo replaced");
         _db.SaveChanges();
 
-        return Ok(Dto(package));
+        return Ok(Dto(package, _db.CurrentSlotAlerts()));
     }
 
     [HttpDelete("{code}/image")]
@@ -170,7 +199,7 @@ public class InventoryController : ControllerBase
             AuditLog.Record(_db, User, AuditLog.Updated, "TravelPackage", package.Code, "Photo removed");
         _db.SaveChanges();
 
-        return Ok(Dto(package));
+        return Ok(Dto(package, _db.CurrentSlotAlerts()));
     }
 
     private void EnqueueCleanup(string? storedName, string reason)
@@ -201,7 +230,6 @@ public class InventoryController : ControllerBase
         package.AvailableSlots = request.AvailableSlots;
         package.SoldCount = request.SoldCount;
         package.ReservedCount = request.ReservedCount;
-        package.Status = request.Status ?? "Normal";
         package.LastUpdatedAt = _clock.Today;
     }
 
@@ -222,7 +250,7 @@ public class InventoryController : ControllerBase
         return errors;
     }
 
-    private static object Dto(TravelPackage p)
+    private static object Dto(TravelPackage p, SlotAlerts alerts)
     {
         string? imageUrl = p.ImagePath is null
             ? null
@@ -241,7 +269,7 @@ public class InventoryController : ControllerBase
             availableSlots = p.AvailableSlots,
             soldCount = p.SoldCount,
             reservedCount = p.ReservedCount,
-            status = p.Status,
+            status = alerts.StatusOf(p.AvailableSlots),
             imageUrl,
         };
     }
@@ -257,5 +285,6 @@ public record PackageRequest(
     int AvailableSlots,
     int SoldCount,
     int ReservedCount,
-    string? Status,
     int? Revision = null);
+
+public record SlotAlertsRequest(int Low, int Critical);

@@ -19,15 +19,15 @@ export function isCounted(b: Booking): boolean {
 }
 
 /** Why a confirmed booking cannot be completed yet, or nothing when it can. */
-export function completeBlock(b: Booking, today: string): 'no-date' | 'not-yet' | '' {
+export function completeBlock(b: Booking, today: string): 'no-date' | 'not-yet' | 'unpaid' | '' {
   if (b.bookingStatus !== 'Confirmed') return '';
   if (!b.travelDate) return 'no-date';
-  return b.travelDate > today ? 'not-yet' : '';
+  if (b.travelDate > today) return 'not-yet';
+  return b.paymentStatus === 'Paid' ? '' : 'unpaid';
 }
 
 /** Statuses the edit form offers: the booking's own, the next one, and for a manager the one before. */
-export function statusChoices(current: string | null, canManage: boolean): string[] {
-  if (current === null) return BOOKING_STEPS.slice(0, 3);
+export function statusChoices(current: string, canManage: boolean): string[] {
   const at = BOOKING_STEPS.indexOf(current);
   if (at < 0) return [current];
   return BOOKING_STEPS.slice(canManage ? Math.max(0, at - 1) : at, at + 2);
