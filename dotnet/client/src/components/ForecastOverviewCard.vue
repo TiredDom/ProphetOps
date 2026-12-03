@@ -480,6 +480,7 @@ import { formatAxis, formatFull, formatShort, measureNoun } from '../forecastUni
 import { peso } from '../format';
 import UiIcon from './UiIcon.vue';
 import { openHelp } from '../composables/useHelp';
+import { demoSeason } from '../demoView';
 
 export interface ForecastOverviewCardProps {
   data: ForecastData;
@@ -492,6 +493,8 @@ export interface ForecastOverviewCardProps {
   decisionLink?: (rec: DecisionRecommendation) => { to: RouteLocationRaw; label: string } | null;
   /** What the forecast counts; revenue unless bookings or passengers are shown. */
   measure?: ForecastMeasure;
+  /** The chart's axis reaches at least this far. */
+  axisAtLeast?: number;
 }
 
 const props = withDefaults(defineProps<ForecastOverviewCardProps>(), {
@@ -501,6 +504,7 @@ const props = withDefaults(defineProps<ForecastOverviewCardProps>(), {
   idPrefix: 'foc',
   decisionLink: undefined,
   measure: 'revenue',
+  axisAtLeast: 0,
 });
 
 const noun = computed(() => measureNoun(props.measure));
@@ -576,6 +580,7 @@ const chartModel = computed(() => {
     selectedRecStepNumbers: selectedRec.value?.stepNumbers,
     formatTick: (value: number) => formatAxis(value, props.measure),
     recKind: selectedRec.value?.kind,
+    axisAtLeast: props.axisAtLeast,
   });
 });
 
@@ -718,6 +723,7 @@ function rangeDotPosition(ev: RangeEvidence) {
 const sourceNote = computed(() => {
   const d = props.data;
   if (!d) return '';
+  if (demoSeason) return 'From made-up demo bookings, with the same Holt-Winters method.';
   const s = d.dataSource;
   if (s.usingLiveRecords) {
     const gaps = s.filledMonths > 0

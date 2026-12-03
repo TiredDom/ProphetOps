@@ -35,7 +35,9 @@ public sealed class DemoViewMiddleware
     public async Task InvokeAsync(HttpContext context)
     {
         var season = context.Request.Cookies[CookieName];
-        if (!DemoSeason.IsSeason(season) || !Applies(context))
+        // The demo's chart draws the actual forecast beside its own, so it can still ask for that one.
+        var comparing = context.Request.Path == "/api/forecast" && context.Request.Query.ContainsKey("actual");
+        if (!DemoSeason.IsSeason(season) || comparing || !Applies(context))
         {
             await _next(context);
             return;

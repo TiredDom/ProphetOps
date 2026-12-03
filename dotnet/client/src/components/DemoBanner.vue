@@ -3,7 +3,7 @@
     <UiIcon name="alert" class="demo-banner-icon" />
     <p class="demo-banner-text">
       <strong>Demo view: {{ demoSeason === 'good' ? 'good months' : 'slow months' }}.</strong>
-      The last 3 months are made up on every page. Nothing is saved.
+      The bookings on every page are made up. Nothing is saved.
     </p>
     <DemoSwitch />
   </aside>

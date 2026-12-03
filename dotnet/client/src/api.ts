@@ -695,6 +695,9 @@ export const api = {
     request<ExpenseRow>('PUT', `/api/expenses/${code}`, input),
   forecast: (measure: ForecastMeasure = 'revenue') =>
     request<ForecastData>('GET', measure === 'revenue' ? '/api/forecast' : `/api/forecast?measure=${measure}`),
+  /** The actual forecast, also while the demo view is on. */
+  forecastActual: (measure: ForecastMeasure) =>
+    request<ForecastData>('GET', `/api/forecast?measure=${measure}&actual=1`),
   forecastEvaluation: (measure: ForecastMeasure = 'revenue') =>
     request<ForecastEvaluation>('GET', `/api/forecast/evaluation?measure=${measure}`),
   forecastExplanation: (measure: ForecastMeasure = 'revenue') =>

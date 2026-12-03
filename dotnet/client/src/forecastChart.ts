@@ -411,6 +411,8 @@ export interface BuildOverviewChartParams {
   recKind?: RecommendationKind | null;
   /** Axis labels; pesos unless the forecast counts bookings or passengers. */
   formatTick?: (value: number) => string;
+  /** The axis reaches at least this far, so charts meant to be compared share one scale. */
+  axisAtLeast?: number;
 }
 
 function extractMonthName(step: { monthLabel?: string; month?: string; step?: number }): string {
@@ -659,7 +661,7 @@ export function buildOverviewChartModel(params: BuildOverviewChartParams): Overv
   if (!finiteValues.length) return null;
 
   const rawMin = Math.min(...finiteValues);
-  const rawMax = Math.max(...finiteValues);
+  const rawMax = Math.max(...finiteValues, params.axisAtLeast ?? 0);
   const niceMin = 0;
   const spread = niceNum(Math.max(rawMax - niceMin, 1), false);
   const tickStep = niceNum(spread / 4, true);
