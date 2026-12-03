@@ -60,12 +60,15 @@ const kinds: Record<string, { kind: Kind; icon: UiIconName; verb: string }> = {
   Voided: { kind: 'voided', icon: 'void', verb: 'Voided' },
   Restored: { kind: 'restored', icon: 'restore', verb: 'Restored' },
   Imported: { kind: 'imported', icon: 'upload', verb: 'Imported' },
+  Cancelled: { kind: 'voided', icon: 'close', verb: 'Cancelled' },
+  Rebooked: { kind: 'updated', icon: 'calendar', verb: 'Rebooked' },
+  Reopened: { kind: 'restored', icon: 'restore', verb: 'Reopened' },
 };
 
 // Field names the server writes into an edit's summary, longest first so "Related package"
 // is not read as a field called "Related".
 const fields = [
-  'Related package', 'Passengers', 'Destination', 'Inclusions', 'Available', 'Category', 'Duration',
+  'Related package', 'Travel date', 'Passengers', 'Destination', 'Inclusions', 'Available', 'Category', 'Duration',
   'Reserved', 'Revenue', 'Payment', 'Amount', 'Client', 'Status', 'Notes', 'Price', 'Name', 'Role', 'Sold', 'Date',
 ];
 const moneyFields = new Set(['Revenue', 'Amount', 'Price']);
@@ -118,7 +121,7 @@ const items = computed(() =>
     const summary = (entry.summary ?? '').replace(/(^|, )P(?=\d)/g, '$1₱');
     const changes = entry.action === 'Updated' ? changesOf(summary) : [];
     let note = summary;
-    if (entry.action === 'Voided' && summary) note = `Reason: ${summary}`;
+    if ((entry.action === 'Voided' || entry.action === 'Cancelled') && summary) note = `Reason: ${summary}`;
     if (entry.action === 'Updated' && changes.length === 0) note = summary;
     const valid = !Number.isNaN(at.getTime());
     return {

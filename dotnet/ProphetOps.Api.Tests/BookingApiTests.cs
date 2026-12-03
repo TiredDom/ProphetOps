@@ -276,7 +276,7 @@ public class BookingApiTests : IDisposable
             destination = "Cebu",
             grossRevenue = 20000,
             paymentStatus = "Pending",
-            bookingStatus = "Pending",
+            bookingStatus = "Reserved",
             entryType = "Manual quotation",
             source = "Manual quotation",
         })).EnsureSuccessStatusCode();

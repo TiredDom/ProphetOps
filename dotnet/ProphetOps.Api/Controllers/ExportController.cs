@@ -51,10 +51,13 @@ public class ExportController : ControllerBase
                 b.Source,
                 b.IsVoided ? "yes" : "",
                 b.VoidReason ?? "",
+                b.TravelDate?.ToString("yyyy-MM-dd") ?? "",
+                b.CloseReason ?? "",
+                b.RebookedTo ?? "",
             });
 
         return Download("bookings",
-            "code,date,client,package,destination,passengers,revenue,payment,status,staff,notes,source,voided,void_reason",
+            "code,date,client,package,destination,passengers,revenue,payment,status,staff,notes,source,voided,void_reason,travel_date,close_reason,rebooked_to",
             rows);
     }
 

@@ -389,24 +389,24 @@ public class PackageCsvTests : IDisposable
     }
 
     [Fact]
-    public async Task Staff_can_import_packages_because_the_role_matrix_hands_them_the_catalog()
+    public async Task Staff_can_see_packages_but_not_import_them()
     {
         Assert.True(Roles.CanAccess(Roles.Staff, "Package Catalog"));
 
         var client = await SignedIn("staff@prophetops.local", "staff123");
         var response = await client.PostAsync("/api/import/packages/preview", Upload(Sheet(OneGoodRow)));
 
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
     }
 
     [Fact]
-    public void Package_import_asks_for_the_catalog_permission_not_the_controller_booking_one()
+    public void Package_import_asks_for_the_record_managing_permission_not_the_controller_booking_one()
     {
         foreach (var name in new[] { nameof(ImportController.PreviewPackages), nameof(ImportController.CommitPackages) })
         {
             var action = typeof(ImportController).GetMethod(name)!;
             var attribute = Assert.Single(action.GetCustomAttributes<AuthorizeAttribute>());
-            Assert.Equal("Package Catalog", attribute.Policy);
+            Assert.Equal(Roles.ManageRecords, attribute.Policy);
         }
     }
 }

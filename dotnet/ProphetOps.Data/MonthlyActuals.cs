@@ -1,3 +1,5 @@
+using ProphetOps.Domain;
+
 namespace ProphetOps.Data;
 
 public record MonthlyActual(DateOnly Month, long RevenuePhp, long BookingCount, long PassengerCount);
@@ -11,7 +13,8 @@ public static class MonthlyActuals
             DateTime.DaysInMonth(throughMonth.Year, throughMonth.Month));
 
         return db.Bookings
-            .Where(b => b.VoidedAt == null && b.BookingDate <= cutoff)
+            .Where(Booking.Counted)
+            .Where(b => b.BookingDate <= cutoff)
             .Select(b => new { b.BookingDate, b.GrossRevenue, b.PassengerCount })
             .AsEnumerable()
             .GroupBy(b => new DateOnly(b.BookingDate.Year, b.BookingDate.Month, 1))

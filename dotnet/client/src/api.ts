@@ -99,7 +99,24 @@ export interface Booking {
   notes: string | null;
   voided?: boolean;
   voidReason?: string | null;
+  travelDate?: string | null;
+  /** Cancelled or rebooked: kept on record, but holding no seats and out of every total. */
+  closed?: boolean;
+  closeReason?: string | null;
+  rebookedTo?: string | null;
+  rebookedFrom?: string | null;
 }
+
+export interface RebookInput {
+  newId: string;
+  reason: string;
+  travelDate: string;
+  packageId: string | null;
+  revision: number;
+}
+
+/** One step along Pending, Reserved, Confirmed, Completed; or marking bookings as paid. */
+export type BookingAction = 'reserve' | 'confirm' | 'complete' | 'paid';
 
 export interface ImportNote {
   line: number;
@@ -181,7 +198,10 @@ export interface BookingsPayload {
   packages: PackageOption[];
 }
 
-export type BookingInput = Omit<Booking, 'backendId' | 'revision' | 'voided' | 'voidReason'> & {
+export type BookingInput = Omit<
+  Booking,
+  'backendId' | 'revision' | 'voided' | 'voidReason' | 'closed' | 'closeReason' | 'rebookedTo' | 'rebookedFrom'
+> & {
   revision?: number | null;
   confirmUnusual?: boolean;
 };
@@ -659,6 +679,15 @@ export const api = {
     request<Booking>('POST', `/api/bookings/${encodeURIComponent(code)}/void`, { reason, revision }),
   restoreBooking: (code: string, revision: number) =>
     request<Booking>('POST', `/api/bookings/${encodeURIComponent(code)}/restore`, { revision }),
+  cancelBooking: (code: string, reason: string, revision: number) =>
+    request<Booking>('POST', `/api/bookings/${encodeURIComponent(code)}/cancel`, { reason, revision }),
+  rebookBooking: (code: string, input: RebookInput) =>
+    request<{ closed: Booking; created: Booking }>('POST', `/api/bookings/${encodeURIComponent(code)}/rebook`, input),
+  reopenBooking: (code: string, revision: number) =>
+    request<Booking>('POST', `/api/bookings/${encodeURIComponent(code)}/reopen`, { revision }),
+  /** Marks a cancelled booking refunded, or puts its payment back when that was a mistake. */
+  refundBooking: (code: string, paymentStatus: string, revision: number) =>
+    request<Booking>('POST', `/api/bookings/${encodeURIComponent(code)}/refund`, { paymentStatus, revision }),
   voidExpense: (code: string, reason: string) =>
     request<ExpenseRow>('POST', `/api/expenses/${encodeURIComponent(code)}/void`, { reason }),
   restoreExpense: (code: string) =>
@@ -679,7 +708,7 @@ export const api = {
     upload<PackageImportPreview>('/api/import/packages/preview', file),
   importPackagesCommit: (file: File) =>
     upload<PackageImportResult>('/api/import/packages/commit', file, { confirm: 'true' }),
-  bulkBookings: (ids: string[], action: 'confirm' | 'paid', revisions: Record<string, number>) =>
+  bulkBookings: (ids: string[], action: BookingAction, revisions: Record<string, number>) =>
     request<{ updated: number; bookings: Booking[] }>('POST', '/api/bookings/bulk', { ids, action, revisions }),
   packages: () => request<PackageRow[]>('GET', '/api/inventory'),
   createPackage: (input: PackageInput) => request<PackageRow>('POST', '/api/inventory', input),

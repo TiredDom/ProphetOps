@@ -98,6 +98,9 @@ const kinds: Record<string, { kind: Kind; icon: UiIconName }> = {
   Voided: { kind: 'voided', icon: 'void' },
   Restored: { kind: 'restored', icon: 'restore' },
   Imported: { kind: 'imported', icon: 'upload' },
+  Cancelled: { kind: 'voided', icon: 'close' },
+  Rebooked: { kind: 'updated', icon: 'calendar' },
+  Reopened: { kind: 'restored', icon: 'restore' },
 };
 
 const nouns: Record<string, string> = {

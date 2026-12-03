@@ -73,6 +73,7 @@ public class AppDbContext : DbContext
         b.Entity<Expense>().HasIndex(x => x.Code).IsUnique();
 
         b.Entity<Booking>().Ignore(x => x.IsVoided);
+        b.Entity<Booking>().Ignore(x => x.IsCounted);
         b.Entity<Expense>().Ignore(x => x.IsVoided);
 
         b.Entity<AuditEntry>(e =>

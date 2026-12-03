@@ -250,7 +250,7 @@ public class AuditCoverageTests : IDisposable
             destination = "Cebu",
             grossRevenue = 12000,
             paymentStatus = "Pending",
-            bookingStatus = "Pending",
+            bookingStatus = "Reserved",
             entryType = "Custom quotation",
             source = "Manual quotation",
         }));

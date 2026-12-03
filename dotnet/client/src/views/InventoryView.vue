@@ -2,7 +2,7 @@
   <AppShell title="Packages">
     <template #actions>
       <ActionMenu :items="menuItems" />
-      <button class="primary-button" type="button" aria-keyshortcuts="N" @click="openForm">
+      <button v-if="canManagePackages" class="primary-button" type="button" aria-keyshortcuts="N" @click="openForm">
         <UiIcon name="plus" />
         Add package
       </button>
@@ -14,6 +14,7 @@
         :pkg="detailPackage"
         :can-see-history="canSeeHistory"
         :can-book="canBook"
+        :can-edit="canManagePackages"
         :history-version="historyVersion"
         :demand="detailPackage ? demandOf(detailPackage) : null"
         :demand-months="outlook?.months ?? []"
@@ -430,7 +431,7 @@
         title="No packages yet"
         message="Add your first travel package to start tracking available slots and sales."
       >
-        <template #action>
+        <template v-if="canManagePackages" #action>
           <button class="primary-button" type="button" @click="openForm">Add package</button>
         </template>
       </EmptyState>
@@ -606,7 +607,7 @@ import { useQueryState } from '../composables/useQueryState';
 import { useFieldErrors } from '../composables/useFieldErrors';
 import { useFormDraft } from '../composables/useDraft';
 import { useAuth } from '../stores/auth';
-import { canAccess, canSeeForecast } from '../nav';
+import { canAccess, canManage, canSeeForecast } from '../nav';
 import {
   api,
   ApiError,
@@ -643,6 +644,7 @@ const historyVersion = ref(0);
 // The change history comes from the activity log, which Owner and Admin can read.
 const canSeeHistory = computed(() => canAccess(auth.user?.role, '/reports'));
 const canBook = computed(() => canAccess(auth.user?.role, '/bookings'));
+const canManagePackages = computed(() => canManage(auth.user?.role));
 
 const form = reactive<PackageInput>(blank());
 
@@ -661,10 +663,12 @@ const importable = computed(() => {
   return p ? Math.max(0, p.valid - p.duplicates) : 0;
 });
 
-const menuItems: ActionMenuItem[] = [
+const menuItems = computed<ActionMenuItem[]>(() => [
   { label: 'Export packages', hint: 'The whole catalog as a CSV file', icon: 'download', href: '/api/export/packages.csv' },
-  { label: 'Import from a file', hint: 'Add packages from a CSV sheet', icon: 'upload', run: openImport },
-];
+  ...(canManagePackages.value
+    ? [{ label: 'Import from a file', hint: 'Add packages from a CSV sheet', icon: 'upload' as const, run: openImport }]
+    : []),
+]);
 
 // ----- Filters, kept in the address -----
 
@@ -1488,7 +1492,7 @@ onMounted(async () => {
   }
   openFromAddress();
   if (route.query.new === '1') {
-    openForm();
+    if (canManagePackages.value) openForm();
     void router.replace({ query: { ...route.query, new: undefined } });
   }
 });

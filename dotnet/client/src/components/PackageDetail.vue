@@ -114,7 +114,7 @@
       <RecordHistory v-if="canSeeHistory" entity-type="TravelPackage" :code="pkg.id" :version="historyVersion" />
     </div>
 
-    <template v-if="pkg" #footer>
+    <template v-if="pkg && canEdit" #footer>
       <span class="footer-spacer"></span>
       <button class="primary-button" type="button" aria-keyshortcuts="E" @click="emit('edit')">
         <UiIcon name="pencil" />
@@ -142,6 +142,7 @@ const props = withDefaults(
     pkg: PackageRow | null;
     canSeeHistory: boolean;
     canBook: boolean;
+    canEdit: boolean;
     historyVersion?: number;
     demand?: PackageDemand | null;
     demandMonths?: string[];

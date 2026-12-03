@@ -39,23 +39,23 @@ export const helpTopics: HelpTopic[] = [
           'Pick Ready-made package, or Tailored trip for a quotation of your own.',
           'Choose the package. Each one shows the seats left; a full package cannot be picked.',
           'Enter the client and the number of passengers. The price fills in as passengers × the package price; change it for a discount or extras.',
-          'Set the payment and booking status, then Save booking.',
+          'Add the travel date if it is known, set the payment and booking status, then Save booking.',
         ],
       },
       {
         kind: 'text',
-        text: 'The booking date is the day the booking was made. The forecast counts bookings by this date, so it should not be the travel date.',
+        text: 'The booking date is the day the booking was made. The forecast counts bookings by this date, so it should not be the travel date, which has its own box.',
       },
       {
         kind: 'text',
         text: 'A price far above the usual booking is queried beside the price before it is saved. One mistyped figure would read as a seasonal spike in the forecast for a year.',
       },
     ],
-    related: ['payments', 'void-restore', 'packages'],
+    related: ['payments', 'change-plans', 'packages'],
   },
   {
     id: 'payments',
-    title: 'Mark bookings as paid or confirmed',
+    title: 'Move a booking along and mark it paid',
     summary: 'Update one booking from its panel, or several at once.',
     pages: ['/bookings', '/home'],
     access: '/bookings',
@@ -64,9 +64,10 @@ export const helpTopics: HelpTopic[] = [
       {
         kind: 'steps',
         items: [
-          'Open the booking from the list, then choose Mark as paid or Confirm booking.',
-          'For several at once, tick their boxes (shift-click ticks a run of rows; on a phone, tap Select first), then choose Mark as paid or Confirm in the bar at the bottom.',
-          'Changed your mind? Choose Undo on the notice, or press Ctrl+Z (⌘Z on a Mac) while it shows.',
+          'Open the booking from the list. Its steps are at the top: Pending, Reserved, Confirmed, Completed.',
+          'Choose the next step (Mark as reserved, Confirm booking, then Mark as completed once the travel date has come), or Mark as paid.',
+          'For several at once, tick their boxes (shift-click ticks a run of rows; on a phone, tap Select first), then choose Mark as paid or Confirm in the bar at the bottom. Confirm works on reserved bookings.',
+          'Changed your mind? Choose Undo on the notice, or press Ctrl+Z (⌘Z on a Mac) while it shows. Only an Admin or the Owner can move a booking back a step.',
         ],
       },
       {
@@ -74,15 +75,43 @@ export const helpTopics: HelpTopic[] = [
         text: 'Partially paid is a status only: the amounts of part-payments are not recorded. That is why the unpaid figure is called booked value, the value of the bookings, not the balance owed.',
       },
     ],
-    related: ['void-restore', 'shortcuts'],
+    related: ['change-plans', 'shortcuts'],
+  },
+  {
+    id: 'change-plans',
+    title: 'Cancel or rebook a booking',
+    summary: 'For when plans change: a client cancels, a typhoon hits, or the trip moves.',
+    pages: ['/bookings'],
+    access: '/bookings',
+    keywords: 'cancel cancelled rebook rebooked reschedule move date typhoon weather refund refunded reopen travel',
+    blocks: [
+      {
+        kind: 'steps',
+        items: [
+          'Open the booking, choose Cancel booking or Rebook, and say what happened.',
+          'To rebook, pick the new travel date, and another package if the trip changes. A new booking takes its place, and the two stay linked.',
+          'To see cancelled and rebooked bookings, turn on Show cancelled above the list.',
+        ],
+      },
+      {
+        kind: 'text',
+        text: 'Cancelled and rebooked bookings stay on record, give their seats back, and are left out of every total and the forecast. A completed trip can no longer be cancelled or rebooked.',
+      },
+      {
+        kind: 'text',
+        text: 'An Admin or the Owner can mark a cancelled booking as refunded, or reopen one that was closed by mistake.',
+      },
+    ],
+    related: ['payments', 'record-booking'],
   },
   {
     id: 'void-restore',
     title: 'Void or restore a record',
-    summary: 'Take a wrong or cancelled record out of the totals without losing it.',
+    summary: 'Take a record made by mistake out of the totals without losing it.',
     pages: ['/bookings', '/expenses'],
-    access: '/bookings',
-    keywords: 'void delete remove cancel cancelled duplicate mistake restore undo voided history',
+    // Owner and Admin only, like Expenses.
+    access: '/expenses',
+    keywords: 'void delete remove duplicate mistake restore undo voided history',
     blocks: [
       {
         kind: 'text',
@@ -91,7 +120,7 @@ export const helpTopics: HelpTopic[] = [
       {
         kind: 'steps',
         items: [
-          'Open the record, choose Void, and say why (for example, entered twice or client cancelled).',
+          'Open the record, choose Void, and say why (for example, entered twice).',
           'To see voided records, turn on Show voided above the list.',
           'Open a voided record and choose Restore to count it again. A booking can only be restored while its package has the seats.',
         ],
@@ -446,7 +475,7 @@ export const helpTopics: HelpTopic[] = [
         items: [
           ['Owner / Management', 'Everything, including Team & access.'],
           ['Admin', 'Everything except Team & access.'],
-          ['Staff', 'Bookings and packages only. Staff never see the forecast.'],
+          ['Staff', 'Records bookings, moves them along, cancels and rebooks. Sees packages, but never the forecast. Voids, refunds, confirmed prices and package changes need an Admin or the Owner.'],
         ],
       },
       {
@@ -540,13 +569,14 @@ export const helpTopics: HelpTopic[] = [
       {
         kind: 'terms',
         items: [
-          ['Revenue', 'Gross booking revenue, without voided bookings.'],
+          ['Revenue', 'Gross booking revenue, without voided, cancelled or rebooked bookings.'],
           ['Booked value', 'The value of bookings not yet fully paid. Part-payments are not recorded, so it is not the balance owed.'],
           ['Revenue after costs', 'Revenue less recorded expenses. Not accounting profit.'],
           ['By booking date', 'Counted in the month the booking was made, not the month of travel.'],
           ['Likely range', 'The forecast’s 80% range: the real figure should land inside it in about 8 months out of 10.'],
           ['Average miss', 'How far the forecast’s fitted values were from recorded months, on average.'],
-          ['Voided', 'Kept with its history, but left out of every total and the forecast.'],
+          ['Cancelled and Rebooked', 'Plans changed. Kept on record, but left out of every total and the forecast.'],
+          ['Voided', 'A mistake. Kept with its history, but left out of every total and the forecast.'],
           ['Pending', 'For a payment, nothing paid yet; for an expense, still owed; for a booking, not yet reserved or confirmed.'],
         ],
       },

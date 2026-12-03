@@ -1066,6 +1066,7 @@ html {
 .status-active,
 .status-paid,
 .status-confirmed,
+.status-completed,
 .status-opportunity,
 .status-view-ready,
 .status-ready,
@@ -1098,6 +1099,9 @@ html {
 }
 
 /* neutral / archival */
+.status-cancelled,
+.status-rebooked,
+.status-refunded,
 .status-draft,
 .status-basic,
 .status-archived,
