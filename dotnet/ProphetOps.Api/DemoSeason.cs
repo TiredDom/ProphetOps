@@ -29,7 +29,7 @@ public static class DemoSeason
         var good = season == Good;
         var running = new DateOnly(today.Year, today.Month, 1);
 
-        if (bookings.Any(b => b.VoidedAt is null && b.BookingDate < running))
+        if (bookings.Any(b => b.IsCounted && b.BookingDate < running))
             RewriteMonths(good ? GoodPath : SlowPath, today, running, bookings, expenses);
 
         if (good) CollectPayments(bookings);
@@ -46,12 +46,12 @@ public static class DemoSeason
 
     private static void RewriteMonths(Path path, DateOnly today, DateOnly running, List<Booking> bookings, List<Expense> expenses)
     {
-        var first = bookings.Where(b => b.VoidedAt is null).Min(b => b.BookingDate);
+        var first = bookings.Where(b => b.IsCounted).Min(b => b.BookingDate);
         first = new DateOnly(first.Year, first.Month, 1);
         var finished = (running.Year - first.Year) * 12 + running.Month - first.Month;
 
         // The usual month is the average of the last year on record.
-        var year = bookings.Where(b => b.VoidedAt is null && b.BookingDate < running && b.BookingDate >= running.AddMonths(-12)).ToList();
+        var year = bookings.Where(b => b.IsCounted && b.BookingDate < running && b.BookingDate >= running.AddMonths(-12)).ToList();
         if (year.Count == 0) return;
         var months = Math.Min(12, finished);
         var usualRevenue = year.Sum(b => (double)b.GrossRevenue) / months;
@@ -130,7 +130,7 @@ public static class DemoSeason
     private static bool SameMonth(DateOnly date, DateOnly month) => date.Year == month.Year && date.Month == month.Month;
 
     private static List<Booking> Live(List<Booking> bookings, DateOnly month) =>
-        bookings.Where(b => b.VoidedAt is null && SameMonth(b.BookingDate, month)).OrderBy(b => b.Id).ToList();
+        bookings.Where(b => b.IsCounted && SameMonth(b.BookingDate, month)).OrderBy(b => b.Id).ToList();
 
     /// A good season pays up: only the newest few bookings are still waiting.
     private static void CollectPayments(List<Booking> bookings)
@@ -142,10 +142,10 @@ public static class DemoSeason
     /// A slow one pays late: every second booking of the last year that had been paid is waiting again.
     private static void DelayPayments(List<Booking> bookings, DateOnly from)
     {
-        var paid = bookings.Where(b => b.VoidedAt is null && b.BookingDate >= from && b.PaymentStatus == "Paid").OrderBy(b => b.Id).ToList();
+        var paid = bookings.Where(b => b.IsCounted && b.BookingDate >= from && b.PaymentStatus == "Paid").OrderBy(b => b.Id).ToList();
         for (var i = 0; i < paid.Count; i += 2) paid[i].PaymentStatus = "Pending";
     }
 
     private static IEnumerable<Booking> Unpaid(List<Booking> bookings) =>
-        bookings.Where(b => b.VoidedAt is null && b.PaymentStatus != "Paid");
+        bookings.Where(b => b.IsCounted && b.PaymentStatus != "Paid");
 }

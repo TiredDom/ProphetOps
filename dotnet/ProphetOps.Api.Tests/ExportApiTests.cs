@@ -14,7 +14,7 @@ public class ExportApiTests : IDisposable
     public void Dispose() => _factory.Dispose();
 
     private const string BookingHeadings =
-        "code,date,client,package,destination,passengers,revenue,payment,status,staff,notes,source,voided,void_reason";
+        "code,date,client,package,destination,passengers,revenue,payment,status,staff,notes,source,voided,void_reason,travel_date,close_reason,rebooked_to";
 
     private const string PackageHeadings =
         "code,package,destination,duration,price,inclusions,slots,sold,reserved,status";
@@ -252,7 +252,7 @@ public class ExportApiTests : IDisposable
         var line = Lines(text).Single(l => l.StartsWith(code + ","));
 
         Assert.Contains(",yes,", line);
-        Assert.EndsWith("Double entry", line);
+        Assert.EndsWith("Double entry,,,", line);
     }
 
     [Fact]

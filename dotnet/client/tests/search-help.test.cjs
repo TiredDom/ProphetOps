@@ -169,8 +169,8 @@ test('Search, help and keyboard shortcuts', async (t) => {
     assert.equal(here[0], 'Record a booking');
 
     await help.getByRole('searchbox').or(help.locator('.help-search input')).first().fill('mark paid');
-    await help.getByRole('button', { name: /Mark bookings as paid or confirmed/ }).click();
-    const heading = help.getByRole('heading', { name: 'Mark bookings as paid or confirmed' });
+    await help.getByRole('button', { name: /Move a booking along and mark it paid/ }).click();
+    const heading = help.getByRole('heading', { name: 'Move a booking along and mark it paid' });
     await heading.waitFor();
     assert.ok((await help.innerText()).includes('booked value'), 'The topic explains the wording on screen');
     await page.close();

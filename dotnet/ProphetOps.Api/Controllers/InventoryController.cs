@@ -43,6 +43,7 @@ public class InventoryController : ControllerBase
     }
 
     [HttpPost]
+    [Authorize(Policy = Roles.ManageRecords)]
     public IActionResult Store([FromBody] PackageRequest request)
     {
         var errors = Validate(request);
@@ -61,6 +62,7 @@ public class InventoryController : ControllerBase
     }
 
     [HttpPut("{code}")]
+    [Authorize(Policy = Roles.ManageRecords)]
     public IActionResult Update(string code, [FromBody] PackageRequest request)
     {
         var package = _db.TravelPackages.SingleOrDefault(p => p.Code == code);
@@ -108,6 +110,7 @@ public class InventoryController : ControllerBase
     }
 
     [HttpPost("{code}/image")]
+    [Authorize(Policy = Roles.ManageRecords)]
     [RequestSizeLimit(ImageUpload.MaxBytes)]
     public async Task<IActionResult> UploadImage(string code, IFormFile? file, [FromForm] int? revision)
     {
@@ -152,6 +155,7 @@ public class InventoryController : ControllerBase
     }
 
     [HttpDelete("{code}/image")]
+    [Authorize(Policy = Roles.ManageRecords)]
     public IActionResult DeleteImage(string code, [FromBody] RevisionRequest request)
     {
         var package = _db.TravelPackages.SingleOrDefault(p => p.Code == code);

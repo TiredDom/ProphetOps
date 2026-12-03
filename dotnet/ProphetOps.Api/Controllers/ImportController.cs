@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using System.Text;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -49,8 +50,8 @@ public class ImportController : ControllerBase
             from = dates.Count == 0 ? null : dates.Min().ToString("yyyy-MM-dd"),
             to = dates.Count == 0 ? null : dates.Max().ToString("yyyy-MM-dd"),
             months = dates.Select(d => d.Year * 12 + d.Month).Distinct().Count(),
-            passengers = result.Rows.Sum(r => r.Passengers),
-            totalRevenue = result.Rows.Sum(r => (long)r.Revenue),
+            passengers = result.Rows.Where(r => !r.IsClosed).Sum(r => r.Passengers),
+            totalRevenue = result.Rows.Where(r => !r.IsClosed).Sum(r => (long)r.Revenue),
             problems = result.Problems.Select(Note),
             warnings = result.Warnings.Select(Note),
         });
@@ -107,6 +108,13 @@ public class ImportController : ControllerBase
                 Notes = row.Notes,
             };
 
+            if (row.IsClosed)
+            {
+                booking.ClosedAt = DateTime.UtcNow;
+                booking.ClosedBy = User.FindFirst(ClaimTypes.Email)?.Value;
+                booking.CloseReason = row.CloseReason ?? "Imported without a reason.";
+            }
+
             _db.Bookings.Add(booking);
             imported.Add(booking);
         }
@@ -126,17 +134,17 @@ public class ImportController : ControllerBase
             duplicateCodes = alreadyHeld.Take(20),
             from = imported.Count == 0 ? null : imported.Min(b => b.BookingDate).ToString("yyyy-MM-dd"),
             to = imported.Count == 0 ? null : imported.Max(b => b.BookingDate).ToString("yyyy-MM-dd"),
-            totalRevenue = imported.Sum(b => (long)b.GrossRevenue),
+            totalRevenue = imported.Where(b => b.IsCounted).Sum(b => (long)b.GrossRevenue),
             problems = result.Problems.Select(Note),
             warnings = result.Warnings.Select(Note),
         });
     }
 
-    /// The catalog policy, not the controller's booking one: whoever may edit packages by
+    /// The record-managing policy, not the controller's booking one: whoever may edit packages by
     /// hand may load them from a sheet, and nobody else.
     [HttpPost("packages/preview")]
     [RequestSizeLimit(MaxBytes)]
-    [Authorize(Policy = "Package Catalog")]
+    [Authorize(Policy = Roles.ManageRecords)]
     public async Task<IActionResult> PreviewPackages(IFormFile? file)
     {
         var (content, failure) = await Read(file);
@@ -165,7 +173,7 @@ public class ImportController : ControllerBase
     [HttpPost("packages/commit")]
     [ServiceFilter(typeof(MutationTransaction))]
     [RequestSizeLimit(MaxBytes)]
-    [Authorize(Policy = "Package Catalog")]
+    [Authorize(Policy = Roles.ManageRecords)]
     public async Task<IActionResult> CommitPackages(IFormFile? file, [FromForm] string? confirm)
     {
         if (!IsYes(confirm))

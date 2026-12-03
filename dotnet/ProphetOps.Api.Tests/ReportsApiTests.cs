@@ -32,11 +32,11 @@ public class ReportsApiTests : IDisposable
         var body = await Body(response);
         Assert.True(body.GetProperty("revenue").GetInt32() > 0);
 
-        // Reports count what still stands, so voided rows are excluded here but not from the
+        // Reports count what still stands, so voided and cancelled rows are excluded here but not from the
         // bookings list, which shows them marked.
         var live = (await Body(await client.GetAsync("/api/bookings")))
             .GetProperty("bookings").EnumerateArray()
-            .Count(b => !b.GetProperty("voided").GetBoolean());
+            .Count(b => !b.GetProperty("voided").GetBoolean() && !b.GetProperty("closed").GetBoolean());
         Assert.Equal(live, body.GetProperty("counts").GetProperty("bookings").GetInt32());
     }
 

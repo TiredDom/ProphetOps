@@ -18,7 +18,11 @@
         </p>
         <FormProblems :problems="attempted ? problems : []" @focus="focusField" />
 
-        <fieldset class="booking-mode">
+        <p v-if="priceLocked" class="drawer-form-merge">
+          This booking is confirmed, so its package, passengers and price are set. Ask an Admin or the Owner to change them, or use Rebook to move it to another package.
+        </p>
+
+        <fieldset class="booking-mode" :disabled="priceLocked">
           <legend class="section-label">Booking type</legend>
           <div class="booking-mode-options" role="radiogroup" aria-label="Booking type">
             <label class="booking-mode-option" :class="{ selected: form.mode === 'package' }">
@@ -70,6 +74,27 @@
           </FormField>
 
           <FormField
+            :id="fieldId('travelDate')"
+            label="Travel date"
+            optional
+            :error="errors.travelDate"
+            :note="theirNote('travelDate')"
+            :note-action="theirNote('travelDate') ? 'Use saved value' : undefined"
+            @note-action="useTheirs('travelDate')"
+            v-slot="f"
+          >
+            <input
+              :id="f.id"
+              v-model="form.travelDate"
+              type="date"
+              :min="form.ds || undefined"
+              :aria-invalid="f.invalid ? 'true' : undefined"
+              :aria-describedby="f.describedBy"
+              @blur="touch('travelDate')"
+            />
+          </FormField>
+
+          <FormField
             :id="fieldId('y')"
             label="Passengers"
             :error="errors.y"
@@ -88,6 +113,7 @@
               step="1"
               inputmode="numeric"
               required
+              :disabled="priceLocked"
               :aria-invalid="f.invalid ? 'true' : undefined"
               :aria-describedby="f.describedBy"
               @input="applyPackage"
@@ -137,6 +163,7 @@
               :id="f.id"
               v-model="form.packageId"
               required
+              :disabled="priceLocked"
               :aria-invalid="f.invalid ? 'true' : undefined"
               :aria-describedby="f.describedBy"
               @change="onPackageChange"
@@ -211,6 +238,7 @@
             <MoneyField
               :id="f.id"
               v-model="form.grossRevenue"
+              :disabled="priceLocked"
               :invalid="f.invalid"
               :described-by="f.describedBy"
               @blur="touch('grossRevenue')"
@@ -242,9 +270,7 @@
             v-slot="f"
           >
             <select :id="f.id" v-model="form.bookingStatus" :aria-describedby="f.describedBy">
-              <option value="Confirmed">Confirmed</option>
-              <option value="Reserved">Reserved</option>
-              <option value="Pending">Pending</option>
+              <option v-for="step in statusOptions" :key="step" :value="step">{{ step }}</option>
             </select>
           </FormField>
 
@@ -374,15 +400,24 @@
       <BookingDetail
         :open="detailOpen"
         :booking="detailBooking"
+        :packages="packages"
+        :today="businessToday"
+        :can-manage="canManageRecords"
         :can-see-history="canSeeHistory"
         :history-version="historyVersion"
         :busy="detailBusy"
         :void-error="detailVoidError"
+        :close-error="detailCloseError"
         :action-error="detailActionError"
         @close="detailOpen = false"
         @edit="editFromDetail"
         @mark-paid="quickUpdate('paid')"
-        @confirm="quickUpdate('confirm')"
+        @advance="advanceFromDetail"
+        @open="openByCode"
+        @cancel-booking="cancelFromDetail"
+        @rebook="rebookFromDetail"
+        @reopen="reopenFromDetail"
+        @refund="refundFromDetail"
         @void="voidFromDetail"
         @restore="restoreFromDetail"
       />
@@ -442,8 +477,18 @@
             {{ option.label }}
             <span class="chip-count">{{ count(paymentCounts[option.key] ?? 0) }}</span>
           </button>
+          <span v-if="closedInScope > 0 || voidedInScope > 0" class="chip-divider" aria-hidden="true"></span>
+          <button
+            v-if="closedInScope > 0"
+            type="button"
+            class="filter-chip"
+            :aria-pressed="showClosed"
+            @click="filters.closed = showClosed ? '' : '1'"
+          >
+            Show cancelled
+            <span class="chip-count">{{ count(closedInScope) }}</span>
+          </button>
           <template v-if="voidedInScope > 0">
-            <span class="chip-divider" aria-hidden="true"></span>
             <button
               type="button"
               class="filter-chip"
@@ -480,10 +525,10 @@
               <li v-for="b in section.items" :key="b.id">
                 <button
                   class="record-item"
-                  :class="{ 'is-voided': b.voided, selectable: selecting, 'is-selected': selected.has(b.id) }"
+                  :class="{ 'is-voided': !isCounted(b), selectable: selecting, 'is-selected': selected.has(b.id) }"
                   type="button"
                   :aria-pressed="selecting ? selected.has(b.id) : undefined"
-                  :disabled="selecting && b.voided"
+                  :disabled="selecting && !isCounted(b)"
                   @click="selecting ? toggle(b) : openDetail(b)"
                 >
                   <span v-if="selecting" class="record-check" aria-hidden="true">
@@ -495,7 +540,7 @@
                   </span>
                   <span class="record-item-sub">{{ tripLabel(b) }}</span>
                   <span class="record-item-meta">
-                    <span>{{ dateLabel(b.ds) }} · {{ b.id }} · {{ b.y }} pax<template v-if="b.voided"> · Voided</template></span>
+                    <span>{{ dateLabel(b.ds) }} · {{ b.id }} · {{ b.y }} pax<template v-if="b.voided"> · Voided</template><template v-else-if="b.closed"> · {{ b.bookingStatus }}</template></span>
                     <span class="record-badge" :class="badge(b.paymentStatus)">{{ stateLabel(b.paymentStatus) }}</span>
                   </span>
                 </button>
@@ -540,14 +585,14 @@
                   v-for="b in section.items"
                   :key="b.id"
                   class="record-row"
-                  :class="{ 'is-voided': b.voided, 'is-selected': selected.has(b.id) }"
+                  :class="{ 'is-voided': !isCounted(b), 'is-selected': selected.has(b.id) }"
                   @click="openDetail(b)"
                 >
                   <td class="select-cell" @click.stop>
                     <input
                       type="checkbox"
                       :checked="selected.has(b.id)"
-                      :disabled="b.voided"
+                      :disabled="!isCounted(b)"
                       :aria-label="`Select booking ${b.id}, ${b.client}`"
                       @click="onCheck(b, $event)"
                     />
@@ -596,11 +641,11 @@
             <button
               class="secondary-button compact-button"
               type="button"
-              :disabled="bulkBusy !== '' || selectedUnconfirmed.length === 0"
+              :disabled="bulkBusy !== '' || selectedReserved.length === 0"
               @click="bulkUpdate('confirm')"
             >
               <UiIcon name="check" />
-              {{ bulkBusy === 'confirm' ? 'Saving…' : selectedUnconfirmed.length ? `Confirm ${selectedUnconfirmed.length}` : 'All confirmed' }}
+              {{ bulkBusy === 'confirm' ? 'Saving…' : selectedReserved.length ? `Confirm ${selectedReserved.length}` : 'None reserved' }}
             </button>
           </SelectionBar>
         </template>
@@ -642,8 +687,9 @@ import { useQueryState } from '../composables/useQueryState';
 import { useFieldErrors } from '../composables/useFieldErrors';
 import { useFormDraft } from '../composables/useDraft';
 import { useAuth } from '../stores/auth';
-import { canAccess } from '../nav';
-import { api, ApiError, type Booking, type BookingInput, type ImportPreview, type PackageOption } from '../api';
+import { canAccess, canManage } from '../nav';
+import { completeBlock, isCounted, isPriceLocked, nextStep, statusChoices } from '../bookingFlow';
+import { api, ApiError, type Booking, type BookingAction, type BookingInput, type ImportPreview, type PackageOption } from '../api';
 import { count, peso, stateLabel } from '../format';
 import { describeRange, formatDate, formatDay, inRange, isIsoDate, isPeriodKey, resolvePeriod, type PeriodKey } from '../periods';
 import { compareText, monthSections, nextSort, singleSection, sortParts, type SortDirection } from '../listing';
@@ -704,10 +750,12 @@ const detailCode = ref<string | null>(null);
 const detailBooking = computed(() => bookings.value.find((b) => b.id === detailCode.value) ?? null);
 const detailBusy = ref<BookingBusy>('');
 const detailVoidError = ref('');
+const detailCloseError = ref('');
 const detailActionError = ref('');
 const historyVersion = ref(0);
 // The change history comes from the activity log, which Owner and Admin can read.
 const canSeeHistory = computed(() => canAccess(auth.user?.role, '/reports'));
+const canManageRecords = computed(() => canManage(auth.user?.role));
 
 const menuItems: ActionMenuItem[] = [
   {
@@ -744,12 +792,13 @@ const sortOptions = [
 const firstDirection: Record<string, SortDirection> = { date: 'desc', client: 'asc', pax: 'desc', revenue: 'desc' };
 
 const filters = useQueryState(
-  { q: '', payment: 'all', period: 'all', from: '', to: '', voided: '', sort: 'date-desc' },
+  { q: '', payment: 'all', period: 'all', from: '', to: '', closed: '', voided: '', sort: 'date-desc' },
   {
     payment: (value) => paymentOptions.some((option) => option.key === value),
     period: isPeriodKey,
     from: isIsoDate,
     to: isIsoDate,
+    closed: (value) => value === '1',
     voided: (value) => value === '1',
     sort: (value) => sortOptions.some((option) => option.key === value),
   },
@@ -767,6 +816,7 @@ const periodKey = computed<PeriodKey>({
 });
 
 const showVoided = computed(() => filters.voided === '1');
+const showClosed = computed(() => filters.closed === '1');
 const stacked = useMediaQuery('(max-width: 860px)');
 
 const range = computed(() => resolvePeriod(periodKey.value, businessToday.value, filters.from, filters.to));
@@ -781,10 +831,11 @@ const searched = computed(() => {
 });
 
 const voidedInScope = computed(() => searched.value.filter((b) => b.voided).length);
-const pool = computed(() => (showVoided.value ? searched.value : searched.value.filter((b) => !b.voided)));
+const closedInScope = computed(() => searched.value.filter((b) => b.closed && !b.voided).length);
+const pool = computed(() => searched.value.filter((b) => (b.voided ? showVoided.value : b.closed ? showClosed.value : true)));
 
 function isUnpaid(b: Booking): boolean {
-  return !b.voided && b.paymentStatus !== 'Paid';
+  return isCounted(b) && b.paymentStatus !== 'Paid';
 }
 
 function paymentMatches(b: Booking, key: string): boolean {
@@ -814,9 +865,9 @@ const paymentCounts = computed(() => {
 
 const matching = computed(() => pool.value.filter((b) => paymentMatches(b, filters.payment)));
 
-// Revenue is gross booking revenue with voided bookings left out, the same figure Home and
-// Reports use. Voided bookings can be listed, but they never count.
-const active = computed(() => matching.value.filter((b) => !b.voided));
+// Revenue is gross booking revenue with voided, cancelled and rebooked bookings left out, the same
+// figure Home and Reports use. They can be listed, but they never count.
+const active = computed(() => matching.value.filter(isCounted));
 const activePassengers = computed(() => active.value.reduce((sum, b) => sum + b.y, 0));
 const activeRevenue = computed(() => active.value.reduce((sum, b) => sum + b.grossRevenue, 0));
 // The booked value of bookings not yet fully paid. Part-payments are not recorded, so this is
@@ -824,10 +875,10 @@ const activeRevenue = computed(() => active.value.reduce((sum, b) => sum + b.gro
 const unpaidInView = computed(() => active.value.filter(isUnpaid));
 const unpaidValue = computed(() => unpaidInView.value.reduce((sum, b) => sum + b.grossRevenue, 0));
 
-// This month's bookings so far, voided ones left out, for the forecast band.
+// This month's bookings so far, only those that count, for the forecast band.
 const activeThisMonth = computed(() => {
   const month = businessToday.value.slice(0, 7);
-  return month ? bookings.value.filter((b) => !b.voided && b.ds.startsWith(month)) : [];
+  return month ? bookings.value.filter((b) => isCounted(b) && b.ds.startsWith(month)) : [];
 });
 const monthToDate = computed(() => activeThisMonth.value.reduce((sum, b) => sum + b.grossRevenue, 0));
 const bookingsThisMonth = computed(() => activeThisMonth.value.length);
@@ -856,7 +907,7 @@ interface MonthTotals {
 }
 
 function totalsOf(items: Booking[]): MonthTotals {
-  const counted = items.filter((b) => !b.voided);
+  const counted = items.filter(isCounted);
   return {
     count: counted.length,
     passengers: counted.reduce((sum, b) => sum + b.y, 0),
@@ -871,14 +922,16 @@ const sections = computed(() =>
 );
 
 const isFiltered = computed(
-  () => filters.q.trim() !== '' || filters.payment !== 'all' || periodKey.value !== 'all' || showVoided.value,
+  () => filters.q.trim() !== '' || filters.payment !== 'all' || periodKey.value !== 'all' || showVoided.value || showClosed.value,
 );
 
 const scopeText = computed(() => {
   const parts = [range.value ? describeRange(range.value) : 'All dates'];
   const term = filters.q.trim();
   if (term) parts.push(`matching “${term}”`);
-  const listedVoided = matching.value.length - active.value.length;
+  const listedVoided = matching.value.filter((b) => b.voided).length;
+  const listedClosed = matching.value.length - active.value.length - listedVoided;
+  if (listedClosed > 0) parts.push(`${listedClosed} cancelled or rebooked listed, not counted`);
   if (listedVoided > 0) parts.push(`${listedVoided} voided listed, not counted`);
   return parts.join(' · ');
 });
@@ -891,6 +944,7 @@ function clearFilters() {
   filters.q = '';
   filters.payment = 'all';
   periodKey.value = 'all';
+  filters.closed = '';
   filters.voided = '';
 }
 
@@ -918,19 +972,20 @@ const selecting = ref(false);
 const bulkBusy = ref<'' | 'paid' | 'confirm'>('');
 let lastChecked: string | null = null;
 
-const selectableShown = computed(() => visible.value.filter((b) => !b.voided));
+const selectableShown = computed(() => visible.value.filter(isCounted));
 const allShownSelected = computed(() => selectableShown.value.length > 0 && selectableShown.value.every((b) => selected.has(b.id)));
 const someShownSelected = computed(() => selectableShown.value.some((b) => selected.has(b.id)));
-const selectedBookings = computed(() => bookings.value.filter((b) => selected.has(b.id) && !b.voided));
+const selectedBookings = computed(() => bookings.value.filter((b) => selected.has(b.id) && isCounted(b)));
 const selectedUnpaid = computed(() => selectedBookings.value.filter((b) => b.paymentStatus !== 'Paid'));
-const selectedUnconfirmed = computed(() => selectedBookings.value.filter((b) => b.bookingStatus !== 'Confirmed'));
+// Only a reserved booking can be confirmed: each one moves a single step at a time.
+const selectedReserved = computed(() => selectedBookings.value.filter((b) => b.bookingStatus === 'Reserved'));
 const selectionDetail = computed(() => {
   const value = selectedBookings.value.reduce((sum, b) => sum + b.grossRevenue, 0);
   return `${peso(value)} booked`;
 });
 
 function toggle(b: Booking) {
-  if (b.voided) return;
+  if (!isCounted(b)) return;
   if (selected.has(b.id)) selected.delete(b.id);
   else selected.add(b.id);
   lastChecked = b.id;
@@ -944,7 +999,7 @@ function onCheck(b: Booking, event: MouseEvent) {
   if (event.shiftKey && from >= 0 && to >= 0) {
     const turnOn = !selected.has(b.id);
     for (const item of order.slice(Math.min(from, to), Math.max(from, to) + 1)) {
-      if (item.voided) continue;
+      if (!isCounted(item)) continue;
       if (turnOn) selected.add(item.id);
       else selected.delete(item.id);
     }
@@ -977,7 +1032,7 @@ watch(matching, (list) => {
 
 async function bulkUpdate(action: 'paid' | 'confirm') {
   if (bulkBusy.value) return;
-  const targets = action === 'paid' ? selectedUnpaid.value : selectedUnconfirmed.value;
+  const targets = action === 'paid' ? selectedUnpaid.value : selectedReserved.value;
   if (targets.length === 0) return;
   bulkBusy.value = action;
   const before = targets.map((b) => ({ ...b }));
@@ -990,13 +1045,13 @@ async function bulkUpdate(action: 'paid' | 'confirm') {
     selecting.value = false;
     const n = result.updated;
     const noun = n === 1 ? 'booking' : 'bookings';
-    toast.success(action === 'paid' ? `${n} ${noun} marked as paid` : `${n} ${noun} confirmed`, {
+    toast.success(action === 'paid' ? `${n} ${noun} marked as paid` : `${n} ${noun} confirmed`, canUndoStep(action) ? {
       action: undoAction(() => runUndo(
         'One of these bookings',
         () => restoreStates(before, result.bookings),
         `${n} ${noun} put back as they were`,
       )),
-    });
+    } : undefined);
   } catch (e) {
     await load(false);
     toast.error(e instanceof ApiError && e.status === 409
@@ -1009,9 +1064,15 @@ async function bulkUpdate(action: 'paid' | 'confirm') {
 
 // ----- The booking panel -----
 
+function openByCode(code: string) {
+  const found = bookings.value.find((b) => b.id === code);
+  if (found) openDetail(found);
+}
+
 function openDetail(b: Booking) {
   detailCode.value = b.id;
   detailVoidError.value = '';
+  detailCloseError.value = '';
   detailActionError.value = '';
   detailOpen.value = true;
   rememberRecent({ kind: 'booking', code: b.id, label: b.client, detail: `${b.id} · ${b.package} · ${peso(b.grossRevenue)}` });
@@ -1041,6 +1102,7 @@ function bookingInput(b: Booking, revision: number): BookingInput {
     staffAssigned: b.staffAssigned,
     source: b.source,
     notes: b.notes,
+    travelDate: b.travelDate ?? null,
     revision,
     // Putting back an amount that was already accepted is not a new question.
     confirmUnusual: true,
@@ -1072,20 +1134,31 @@ async function restoreStates(before: Booking[], after: Booking[]) {
   }
 }
 
-async function quickUpdate(action: 'paid' | 'confirm') {
+/** Bookings only move forward for Staff, so only an Owner or Admin is offered the way back. */
+function canUndoStep(action: BookingAction): boolean {
+  return action === 'paid' || canManageRecords.value;
+}
+
+function advanceFromDetail() {
+  const b = detailBooking.value;
+  const step = b && !completeBlock(b, businessToday.value) ? nextStep(b) : null;
+  if (step) void quickUpdate(step.action, step.done);
+}
+
+async function quickUpdate(action: BookingAction, done = 'marked as paid') {
   const b = detailBooking.value;
   if (!b || detailBusy.value) return;
-  detailBusy.value = action;
+  detailBusy.value = action === 'paid' ? 'paid' : 'advance';
   detailActionError.value = '';
   const before = { ...b };
   try {
     const result = await api.bulkBookings([b.id], action, { [b.id]: b.revision });
     await load(false);
     historyVersion.value += 1;
-    const back = action === 'paid' ? `Booking ${b.id} is ${stateLabel(before.paymentStatus).toLowerCase()} again` : `Booking ${b.id} is ${stateLabel(before.bookingStatus).toLowerCase()} again`;
-    toast.success(action === 'paid' ? `Booking ${b.id} marked as paid` : `Booking ${b.id} confirmed`, {
-      action: undoAction(() => runUndo(`Booking ${b.id}`, () => restoreStates([before], result.bookings), back)),
-    });
+    const back = `Booking ${b.id} is ${stateLabel(action === 'paid' ? before.paymentStatus : before.bookingStatus).toLowerCase()} again`;
+    toast.success(`Booking ${b.id} ${done}`, canUndoStep(action)
+      ? { action: undoAction(() => runUndo(`Booking ${b.id}`, () => restoreStates([before], result.bookings), back)) }
+      : undefined);
   } catch (e) {
     if (e instanceof ApiError && e.status === 409) {
       await load(false);
@@ -1096,6 +1169,77 @@ async function quickUpdate(action: 'paid' | 'confirm') {
   } finally {
     detailBusy.value = '';
   }
+}
+
+/** Runs one change from the booking panel, then shows the booking as it now stands. */
+async function changeFromDetail(busy: BookingBusy, problem: { value: string }, change: (b: Booking) => Promise<void>) {
+  const b = detailBooking.value;
+  if (!b || detailBusy.value) return;
+  detailBusy.value = busy;
+  problem.value = '';
+  try {
+    await change({ ...b });
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 409) await load(false);
+    problem.value = e instanceof ApiError ? conflictMessage(e, 'booking') : 'Could not save the change. Check the connection, then try again.';
+  } finally {
+    detailBusy.value = '';
+  }
+}
+
+async function refreshAfterChange() {
+  invalidateForecast();
+  await load(false);
+  historyVersion.value += 1;
+}
+
+function cancelFromDetail(reason: string) {
+  return changeFromDetail('close', detailCloseError, async (b) => {
+    const after = await api.cancelBooking(b.id, reason, b.revision);
+    await refreshAfterChange();
+    toast.success(`Booking ${b.id} cancelled`, canManageRecords.value
+      ? { action: undoAction(() => runUndo(`Booking ${b.id}`, () => api.reopenBooking(b.id, after.revision), `Booking ${b.id} is open again`)) }
+      : undefined);
+  });
+}
+
+function rebookFromDetail(plan: { reason: string; travelDate: string; packageId: string | null }) {
+  return changeFromDetail('close', detailCloseError, async (b) => {
+    const newId = nextCode('BKG', bookings.value.map((x) => x.id), 2401);
+    const { closed, created } = await api.rebookBooking(b.id, { ...plan, newId, revision: b.revision });
+    await refreshAfterChange();
+    openByCode(created.id);
+    toast.success(`Booking ${b.id} rebooked as ${created.id}`, canManageRecords.value
+      ? {
+          action: undoAction(() => runUndo('One of these bookings', async () => {
+            await api.voidBooking(created.id, 'Rebooking undone straight after it was made', created.revision);
+            await api.reopenBooking(closed.id, closed.revision);
+          }, `Booking ${b.id} is open again`)),
+        }
+      : undefined);
+  });
+}
+
+function reopenFromDetail() {
+  return changeFromDetail('reopen', detailActionError, async (b) => {
+    await api.reopenBooking(b.id, b.revision);
+    await refreshAfterChange();
+    toast.success(`Booking ${b.id} is open again`);
+  });
+}
+
+function refundFromDetail() {
+  return changeFromDetail('refund', detailActionError, async (b) => {
+    const after = await api.refundBooking(b.id, 'Refunded', b.revision);
+    await refreshAfterChange();
+    toast.success(`Booking ${b.id} marked as refunded`, {
+      action: undoAction(() => runUndo(
+        `Booking ${b.id}`,
+        () => api.refundBooking(b.id, b.paymentStatus, after.revision),
+        `Booking ${b.id} is ${stateLabel(b.paymentStatus).toLowerCase()} again`,
+      )),
+    });
+  });
 }
 
 async function voidFromDetail(reason: string) {
@@ -1145,6 +1289,7 @@ async function restoreFromDetail() {
 
 const FIELD_LABELS = {
   ds: 'Booking date',
+  travelDate: 'Travel date',
   y: 'Passengers',
   client: 'Client or agency partner',
   packageId: 'Package',
@@ -1159,7 +1304,7 @@ type BookingField = keyof typeof FIELD_LABELS;
 
 // Every field a save sends, for merging in someone else's changes after a conflict.
 const MERGE_KEYS = [
-  'ds', 'y', 'client', 'package', 'packageId', 'entryType', 'destination', 'grossRevenue',
+  'ds', 'travelDate', 'y', 'client', 'package', 'packageId', 'entryType', 'destination', 'grossRevenue',
   'paymentStatus', 'bookingStatus', 'staffAssigned', 'source', 'notes', 'mode',
 ] as const;
 
@@ -1188,6 +1333,7 @@ const {
   focusField,
 } = useFieldErrors<BookingField>('booking', FIELD_LABELS, {
   ds: () => (form.ds ? '' : 'Choose the date the booking was made.'),
+  travelDate: () => (form.travelDate && form.travelDate < form.ds ? 'The travel date is before the booking date.' : ''),
   y: () => {
     const y = form.y as unknown;
     if (typeof y !== 'number' || !Number.isInteger(y) || y < 1) return 'Enter the number of passengers, at least 1.';
@@ -1218,6 +1364,11 @@ watch(
   },
 );
 
+const priceLocked = computed(() => editing.value && isPriceLocked(original.value?.bookingStatus, canManageRecords.value));
+const statusOptions = computed(() =>
+  statusChoices(editing.value ? original.value?.bookingStatus ?? form.bookingStatus : null, canManageRecords.value),
+);
+
 const selectedPackage = computed(() =>
   form.mode === 'package' ? packages.value.find((p) => p.id === form.packageId) ?? null : null,
 );
@@ -1225,7 +1376,7 @@ const selectedPackage = computed(() =>
 /** Seats this booking already holds on a package; an edit can keep them. */
 function heldSeats(packageId: string | null): number {
   const b = original.value;
-  return b && !b.voided && b.packageId === packageId ? b.y : 0;
+  return b && isCounted(b) && b.packageId === packageId ? b.y : 0;
 }
 
 /**
@@ -1264,7 +1415,7 @@ const packageHint = computed(() => {
 
 const priceHint = computed(() => {
   const p = selectedPackage.value;
-  if (!p) return '';
+  if (!p || priceLocked.value) return '';
   const passengers = typeof form.y === 'number' && form.y > 0 ? form.y : 0;
   const listed = passengers * p.basePrice;
   if (form.grossRevenue === listed) {
@@ -1353,6 +1504,7 @@ function blank(): BookingForm {
     staffAssigned: 'Staff User',
     source: 'Package preset',
     notes: '',
+    travelDate: '',
     revision: null,
     mode: 'package',
   };
@@ -1374,6 +1526,7 @@ function bookingToForm(b: Booking): BookingForm {
     staffAssigned: b.staffAssigned,
     source: b.source,
     notes: b.notes ?? '',
+    travelDate: b.travelDate ?? '',
     revision: b.revision,
     mode: b.packageId == null ? 'custom' : 'package',
   };
@@ -1486,6 +1639,7 @@ function openEdit(b: Booking) {
 function describeValue(key: BookingField, value: unknown): string {
   switch (key) {
     case 'ds':
+    case 'travelDate':
       return value ? formatDate(String(value)) : 'blank';
     case 'y':
       return count(Number(value));
@@ -1607,7 +1761,7 @@ async function commitImport() {
     // What the import added, so it can be taken back as one step.
     const added = bookings.value.filter((b) => !known.has(b.id));
     const noun = result.imported === 1 ? 'booking' : 'bookings';
-    toast.success(`${result.imported} ${noun} imported`, added.length
+    toast.success(`${result.imported} ${noun} imported`, added.length && canManageRecords.value
       ? { action: undoAction(() => undoImport(added.map((b) => b.id))) }
       : undefined);
   } catch (e) {
@@ -1668,7 +1822,8 @@ function sameBooking(saved: Booking, submitted: BookingInput): boolean {
     && saved.bookingStatus === submitted.bookingStatus
     && (saved.staffAssigned ?? '') === (submitted.staffAssigned ?? '')
     && saved.source === submitted.source
-    && (saved.notes ?? '') === (submitted.notes ?? '');
+    && (saved.notes ?? '') === (submitted.notes ?? '')
+    && (saved.travelDate ?? '') === (submitted.travelDate ?? '');
 }
 
 function applyCreatedBookingRecovery(payload: BookingInput): boolean {
@@ -1740,7 +1895,7 @@ function serverFieldMap(): Record<string, BookingField> {
   const tripFields: Record<string, BookingField> = form.mode === 'package'
     ? { package: 'packageId', destination: 'packageId' }
     : { package: 'package', destination: 'destination' };
-  return { ds: 'ds', y: 'y', client: 'client', grossRevenue: 'grossRevenue', packageId: 'packageId', ...tripFields };
+  return { ds: 'ds', travelDate: 'travelDate', bookingStatus: 'bookingStatus', paymentStatus: 'paymentStatus', y: 'y', client: 'client', grossRevenue: 'grossRevenue', packageId: 'packageId', ...tripFields };
 }
 
 function toPayload(): BookingInput {
@@ -1759,6 +1914,7 @@ function toPayload(): BookingInput {
     staffAssigned: form.staffAssigned,
     source: form.source,
     notes: form.notes,
+    travelDate: form.travelDate || null,
     revision: form.revision,
     confirmUnusual: confirmUnusual.value,
   };
@@ -1804,9 +1960,9 @@ async function save() {
     serverUnusual.value = '';
     historyVersion.value += 1;
     if (before) {
-      toast.success('Booking ' + saved.id + ' saved', {
+      toast.success('Booking ' + saved.id + ' saved', before.bookingStatus === saved.bookingStatus || canManageRecords.value ? {
         action: undoAction(() => runUndo(`Booking ${saved.id}`, () => api.updateBooking(saved.id, bookingInput(before, saved.revision)), `Booking ${saved.id} is back as it was`)),
-      });
+      } : undefined);
     } else {
       discardDraft();
       toast.success('Booking ' + saved.id + ' added', {

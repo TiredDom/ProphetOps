@@ -1,4 +1,5 @@
 using ProphetOps.Data;
+using ProphetOps.Domain;
 using ProphetOps.Forecasting;
 
 namespace ProphetOps.Api;
@@ -174,7 +175,8 @@ public static class ForecastPlanning
         var basisFrom = ahead.LastRecorded.AddMonths(-11);
         var basisTo = ahead.LastRecorded.AddMonths(1).AddDays(-1);
         var booked = db.Bookings
-            .Where(b => b.VoidedAt == null && b.BookingDate >= basisFrom && b.BookingDate <= basisTo)
+            .Where(Booking.Counted)
+            .Where(b => b.BookingDate >= basisFrom && b.BookingDate <= basisTo)
             .Select(b => new { b.TravelPackageId, b.PassengerCount })
             .ToList();
         long total = booked.Sum(b => (long)b.PassengerCount);

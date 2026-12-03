@@ -44,6 +44,14 @@ export function canAccess(role: string | undefined, path: string): boolean {
   return allowed(role).includes(path);
 }
 
+/**
+ * Owner and Admin correct records: void, restore, reopen, refund, a confirmed booking's price, and
+ * the packages themselves. The server holds the same line ("Manage Records").
+ */
+export function canManage(role: string | undefined): boolean {
+  return role === 'Owner / Management' || role === 'Admin';
+}
+
 /** Owner and Admin can read the forecast; Staff work with bookings and packages only. */
 export function canSeeForecast(role: string | undefined): boolean {
   return allowed(role).includes('/home');

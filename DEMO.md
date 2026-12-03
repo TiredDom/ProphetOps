@@ -55,7 +55,7 @@ wrong@example.com / wrongpass
 4. Open Home and review the forecast: the headline, the chart with its 80% range, and the suggestions.
 5. Open Monthly figures and model details: In plain words, the monthly breakdown, and accuracy on months it had not seen.
 6. Open Bookings and show the records table.
-7. Add or edit one booking.
+7. Add or edit one booking, move it one step along, then rebook it: the old booking closes and links to the new one.
 8. Open Packages: the demand outlook, May run short, and one package's expected demand.
 9. Add one package and show field validation.
 10. Open Expenses and show the cost scenario below the list.
@@ -63,7 +63,7 @@ wrong@example.com / wrongpass
 12. Open Reports.
 13. Open Team & access.
 14. Log out.
-15. Log in as Staff and show restricted access (only Bookings and Packages).
+15. Log in as Staff and show restricted access: only Bookings and Packages, with packages read-only and the price locked on a confirmed booking.
 16. Run or show ZAP results.
 
 ## Test Case Inputs

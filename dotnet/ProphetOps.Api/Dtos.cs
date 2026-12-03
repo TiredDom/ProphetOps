@@ -20,7 +20,12 @@ public record BookingRequest(
     string? Source,
     string? Notes,
     bool ConfirmUnusual = false,
-    int? Revision = null);
+    int? Revision = null,
+    string? TravelDate = null);
+
+public record RebookRequest(string? NewId, string? Reason, string? TravelDate, string? PackageId, int? Revision = null);
+
+public record RefundRequest(string? PaymentStatus, int? Revision = null);
 
 public record BulkRequest(string[]? Ids, string? Action, Dictionary<string, int>? Revisions = null);
 

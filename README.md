@@ -16,7 +16,7 @@ Windows build for an office machine remains available as the legacy/local path.
 | Page | Purpose |
 | --- | --- |
 | **Home** | The Holt-Winters forecast with its 80% range, suggestions drawn from it, the forecast in plain words, this month so far, what needs attention, and recent activity |
-| **Bookings** | Ready-made package bookings and tailored quotations, with a void trail rather than deletion |
+| **Bookings** | Ready-made package bookings and tailored quotations, moved along Pending, Reserved, Confirmed and Completed, or cancelled or rebooked with a reason |
 | **Packages** | Travel packages with prices, photos and slots (open / sold / reserved), and each package's expected demand against its open slots |
 | **Expenses** | Operating costs by category, optionally tied to a package, with spending suggestions and a cost scenario on the revenue forecast |
 | **Reports** | Revenue, costs and revenue after costs for any period, compared like for like with the period before, broken down by package, destination, spending category and payment |
@@ -61,10 +61,10 @@ Three roles, enforced on the server for every request:
 | Role | Sees |
 | --- | --- |
 | **Owner / Management** | Everything, including Team & access |
-| **Admin** | Everything except Team & access |
-| **Staff** | Bookings and Packages only |
+| **Admin** | Everything except Team & access; can refund, void and restore, and change packages and agreed prices |
+| **Staff** | Bookings, and Packages to look at. Records, moves along, cancels and rebooks bookings |
 
-The forecast, expenses and reports stay closed to Staff. Every create, edit, void and
+The forecast, expenses and reports stay closed to Staff. Every create, edit, cancel, void and
 restore is written to an audit trail with its author.
 
 ## Built with

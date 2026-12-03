@@ -2,6 +2,7 @@ using System.Globalization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using ProphetOps.Data;
+using ProphetOps.Domain;
 using ProphetOps.Forecasting;
 
 namespace ProphetOps.Api.Controllers;
@@ -27,7 +28,7 @@ public class DashboardController : ControllerBase
     [HttpGet]
     public IActionResult Get()
     {
-        var bookings = _db.Bookings.Where(b => b.VoidedAt == null).ToList();
+        var bookings = _db.Bookings.Where(Booking.Counted).ToList();
         var activeExpenses = _db.Expenses.Where(e => e.VoidedAt == null).ToList();
         var packages = _db.TravelPackages.ToList();
 

@@ -79,7 +79,7 @@ import UiIcon, { type UiIconName } from './UiIcon.vue';
 import { closePalette, openHelp, useHelpState } from '../composables/useHelp';
 import { useModalFocus } from '../composables/useModalFocus';
 import { useAuth } from '../stores/auth';
-import { accountLinksFor, canAccess, navFor, type NavIconName } from '../nav';
+import { accountLinksFor, canAccess, canManage, navFor, type NavIconName } from '../nav';
 import { api, type Booking, type ExpenseRow, type PackageRow, type UserRow } from '../api';
 import { peso } from '../format';
 import { formatDate } from '../periods';
@@ -200,7 +200,9 @@ const actions = computed<PaletteItem[]>(() => {
   const all: (PaletteItem & { needs: string })[] = [
     { needs: '/bookings', domId: 'palette-act-booking', label: 'Add a booking', icon: 'plus', keys: 'N', terms: 'new record', run: () => go('/bookings?new=1') },
     { needs: '/expenses', domId: 'palette-act-expense', label: 'Add an expense', icon: 'plus', terms: 'new cost record', run: () => go('/expenses?new=1') },
-    { needs: '/packages', domId: 'palette-act-package', label: 'Add a package', icon: 'plus', terms: 'new', run: () => go('/packages?new=1') },
+    ...(canManage(role.value)
+      ? [{ needs: '/packages', domId: 'palette-act-package', label: 'Add a package', icon: 'plus' as const, terms: 'new', run: () => go('/packages?new=1') }]
+      : []),
     { needs: '/team', domId: 'palette-act-account', label: 'Add an account', icon: 'plus', terms: 'new user staff person', run: () => go('/team?new=1') },
     { needs: '/bookings', domId: 'palette-act-unpaid', label: 'Show unpaid bookings', icon: 'wallet', terms: 'pending payment owed', run: () => go('/bookings?payment=unpaid') },
     { needs: '/packages', domId: 'palette-act-low', label: 'Show packages low on slots', icon: 'alert', terms: 'seats full critical', run: () => go('/packages?stock=low') },

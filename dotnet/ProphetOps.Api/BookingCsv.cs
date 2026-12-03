@@ -1,4 +1,5 @@
 using System.Globalization;
+using ProphetOps.Domain;
 
 namespace ProphetOps.Api;
 
@@ -14,7 +15,12 @@ public record BookingCsvRow(
     string PaymentStatus,
     string BookingStatus,
     string? Staff,
-    string? Notes);
+    string? Notes,
+    string? CloseReason = null)
+{
+    /// Cancelled and rebooked rows come in as records only, and add nothing to the totals.
+    public bool IsClosed => BookingStatus is BookingFlow.Cancelled or BookingFlow.Rebooked;
+}
 
 public record BookingCsvResult(
     IReadOnlyList<BookingCsvRow> Rows,
@@ -31,9 +37,9 @@ public static class BookingCsv
     private static readonly string[] RequiredColumns =
         { "date", "client", "package", "destination", "passengers", "revenue" };
 
-    private static readonly string[] PaymentStatuses = { "Paid", "Partially Paid", "Pending" };
+    private static readonly string[] PaymentStatuses = { "Paid", "Partially Paid", "Pending", "Refunded" };
 
-    private static readonly string[] BookingStatuses = { "Confirmed", "Reserved", "Pending" };
+    private static readonly string[] BookingStatuses = { "Confirmed", "Completed", "Reserved", "Pending", "Cancelled", "Rebooked" };
 
     private static readonly string[] WrittenDateFormats = { "d MMM yyyy", "d MMMM yyyy" };
 
@@ -168,6 +174,9 @@ public static class BookingCsv
                 else bookingStatus = match;
             }
 
+            if (paymentStatus == BookingFlow.Refunded && bookingStatus != BookingFlow.Cancelled)
+                reasons.Add("Only a cancelled booking can be refunded.");
+
             if (reasons.Count > 0)
             {
                 problems.Add(new CsvProblem(line, string.Join(" ", reasons)));
@@ -189,7 +198,8 @@ public static class BookingCsv
                 paymentStatus,
                 bookingStatus,
                 Csv.Optional(Value("staff")),
-                Csv.Optional(Value("notes"))));
+                Csv.Optional(Value("notes")),
+                Csv.Optional(Value("close_reason"))));
         }
 
         return new BookingCsvResult(rows, problems, warnings);

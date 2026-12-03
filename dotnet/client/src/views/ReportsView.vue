@@ -250,7 +250,7 @@
         </div>
 
         <p class="report-foot">
-          Generated {{ data.generatedAt }}. Revenue is gross booking revenue and leaves out voided bookings; costs leave
+          Generated {{ data.generatedAt }}. Revenue is gross booking revenue and leaves out voided, cancelled and rebooked bookings; costs leave
           out voided expenses. Revenue after costs is revenue less recorded expenses, not accounting profit.
           <button type="button" class="report-help" @click="openHelp('reports')">How these figures are worked out</button>
         </p>

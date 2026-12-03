@@ -141,6 +141,15 @@ namespace ProphetOps.PostgresMigrations.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<string>("CloseReason")
+                        .HasColumnType("text");
+
+                    b.Property<DateTime?>("ClosedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ClosedBy")
+                        .HasColumnType("text");
+
                     b.Property<string>("Code")
                         .IsRequired()
                         .HasColumnType("text");
@@ -173,6 +182,12 @@ namespace ProphetOps.PostgresMigrations.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<string>("RebookedFrom")
+                        .HasColumnType("text");
+
+                    b.Property<string>("RebookedTo")
+                        .HasColumnType("text");
+
                     b.Property<int>("Revision")
                         .IsConcurrencyToken()
                         .ValueGeneratedOnAdd()
@@ -185,6 +200,12 @@ namespace ProphetOps.PostgresMigrations.Migrations
 
                     b.Property<string>("StaffAssigned")
                         .HasColumnType("text");
+
+                    b.Property<string>("StatusBeforeClose")
+                        .HasColumnType("text");
+
+                    b.Property<DateOnly?>("TravelDate")
+                        .HasColumnType("date");
 
                     b.Property<int?>("TravelPackageId")
                         .HasColumnType("integer");

@@ -130,7 +130,7 @@ builder.Services.PostConfigure<CookieAuthenticationOptions>(CookieAuthentication
 
 builder.Services.AddAuthorization(options =>
 {
-    foreach (var label in new[] { "Dashboard", "Bookings", "Package Catalog", "Expenses", "Analytics", "Forecast", "Reports", "Users" })
+    foreach (var label in new[] { "Dashboard", "Bookings", "Package Catalog", "Expenses", "Analytics", "Forecast", "Reports", Roles.ManageRecords, "Users" })
     {
         var permission = label;
         options.AddPolicy(permission, policy => policy.RequireAssertion(context =>

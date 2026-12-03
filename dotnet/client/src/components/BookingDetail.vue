@@ -7,7 +7,7 @@
           {{ booking.package }}<template v-if="booking.destination"> · {{ booking.destination }}</template>
         </p>
         <p class="detail-figure">
-          <strong :class="{ struck: booking.voided }">{{ peso(booking.grossRevenue) }}</strong>
+          <strong :class="{ struck: !isCounted(booking) }">{{ peso(booking.grossRevenue) }}</strong>
           <span>{{ booking.y }} {{ booking.y === 1 ? 'passenger' : 'passengers' }}</span>
         </p>
         <dl class="detail-states">
@@ -27,11 +27,29 @@
         <div>
           <p class="detail-voided-title">Voided</p>
           <p v-if="booking.voidReason">{{ booking.voidReason }}</p>
-          <p>Left out of every total and the forecast. Restoring it counts it again and takes its seats back.</p>
+          <p>Left out of every total and the forecast.<template v-if="canManage"> Restoring it puts it back as it was.</template></p>
         </div>
       </div>
 
-      <div v-else-if="canMarkPaid || canConfirm" class="detail-quick" role="group" aria-label="Quick updates">
+      <div v-else-if="booking.closed" class="detail-closed" role="note">
+        <p class="detail-voided-title">{{ booking.bookingStatus }}</p>
+        <p v-if="booking.closeReason">{{ booking.closeReason }}</p>
+        <p v-if="booking.rebookedTo">
+          Replaced by
+          <button class="table-link" type="button" @click="emit('open', booking.rebookedTo)">{{ booking.rebookedTo }}</button>
+        </p>
+        <p>Left out of every total and the forecast, and holding no seats.</p>
+        <div v-if="canManage" class="detail-closed-actions">
+          <button v-if="canRefund" class="secondary-button compact-button" type="button" :disabled="busy !== ''" @click="emit('refund')">
+            <UiIcon name="wallet" />
+            {{ busy === 'refund' ? 'Saving…' : 'Mark as refunded' }}
+          </button>
+        </div>
+      </div>
+
+      <BookingSteps v-else :status="booking.bookingStatus" />
+
+      <div v-if="isCounted(booking)" class="detail-quick" role="group" aria-label="Quick updates">
         <button
           v-if="canMarkPaid"
           class="secondary-button compact-button"
@@ -43,27 +61,55 @@
           {{ busy === 'paid' ? 'Saving…' : 'Mark as paid' }}
         </button>
         <button
-          v-if="canConfirm"
+          v-if="next"
           class="secondary-button compact-button"
           type="button"
-          :disabled="busy !== ''"
-          @click="emit('confirm')"
+          :disabled="busy !== '' || block !== ''"
+          :aria-describedby="block ? 'complete-note' : undefined"
+          @click="emit('advance')"
         >
           <UiIcon name="check" />
-          {{ busy === 'confirm' ? 'Saving…' : 'Confirm booking' }}
+          {{ busy === 'advance' ? 'Saving…' : next.label }}
         </button>
+        <template v-if="booking.bookingStatus !== 'Completed'">
+          <button class="secondary-button compact-button" type="button" :disabled="busy !== '' || asking !== ''" @click="asking = 'rebook'">
+            <UiIcon name="calendar" />
+            Rebook
+          </button>
+          <button class="secondary-button compact-button" type="button" :disabled="busy !== '' || asking !== ''" @click="asking = 'cancel'">
+            <UiIcon name="close" />
+            Cancel booking
+          </button>
+        </template>
+        <p v-if="block" id="complete-note" class="detail-note complete-note">
+          {{ block === 'no-date' ? 'Add the travel date to complete this booking.' : `It can be completed from ${formatDate(booking.travelDate ?? '')}, the travel date.` }}
+        </p>
       </div>
 
       <p v-if="actionError" class="drawer-form-error" role="alert">{{ actionError }}</p>
 
+      <ChangePlanPanel
+        v-if="(asking === 'cancel' || asking === 'rebook') && isCounted(booking)"
+        :key="asking"
+        :mode="asking"
+        :booking="booking"
+        :packages="packages"
+        :today="today"
+        :busy="busy === 'close'"
+        :error="closeError"
+        @back="asking = ''"
+        @cancel="(reason) => emit('cancel-booking', reason)"
+        @rebook="(plan) => emit('rebook', plan)"
+      />
+
       <VoidPanel
-        v-if="askVoid && !booking.voided"
+        v-if="asking === 'void' && !booking.voided"
         noun="booking"
-        lead="Voiding keeps the record and its history, but takes it out of every total and out of the forecast. Any seats it holds go back to the package."
-        placeholder="Duplicate entry, client cancelled, recorded in error"
+        lead="Void a booking that was recorded by mistake. It keeps its history, but leaves every total and the forecast, and any seats it holds go back to the package. If the client's plans changed, use Cancel or Rebook instead."
+        placeholder="Duplicate entry, recorded in error"
         :busy="busy === 'void'"
         :error="voidError"
-        @cancel="askVoid = false"
+        @cancel="asking = ''"
         @confirm="(reason) => emit('void', reason)"
       />
 
@@ -71,6 +117,14 @@
         <div>
           <dt>Booking date</dt>
           <dd>{{ formatDate(booking.ds) }}</dd>
+        </div>
+        <div>
+          <dt>Travel date</dt>
+          <dd>{{ booking.travelDate ? formatDate(booking.travelDate) : 'Not set' }}</dd>
+        </div>
+        <div v-if="booking.rebookedFrom">
+          <dt>Rebooked from</dt>
+          <dd><button class="table-link" type="button" @click="emit('open', booking.rebookedFrom)">{{ booking.rebookedFrom }}</button></dd>
         </div>
         <div>
           <dt>Trip</dt>
@@ -96,18 +150,22 @@
     <template v-if="booking" #footer>
       <template v-if="booking.voided">
         <span class="footer-spacer"></span>
-        <button class="primary-button" type="button" :disabled="busy !== ''" @click="emit('restore')">
+        <button v-if="canManage" class="primary-button" type="button" :disabled="busy !== ''" @click="emit('restore')">
           <UiIcon name="restore" />
           {{ busy === 'restore' ? 'Restoring…' : 'Restore booking' }}
         </button>
       </template>
       <template v-else>
-        <button class="danger-outline-button" type="button" :disabled="busy !== '' || askVoid" @click="startVoid">
+        <button v-if="canManage" class="danger-outline-button" type="button" :disabled="busy !== '' || asking === 'void'" @click="asking = 'void'">
           <UiIcon name="void" />
           Void booking
         </button>
         <span class="footer-spacer"></span>
-        <button class="primary-button" type="button" :disabled="busy !== ''" aria-keyshortcuts="E" @click="emit('edit')">
+        <button v-if="booking.closed && canManage" class="primary-button" type="button" :disabled="busy !== ''" @click="emit('reopen')">
+          <UiIcon name="restore" />
+          {{ busy === 'reopen' ? 'Reopening…' : 'Reopen booking' }}
+        </button>
+        <button v-else-if="!booking.closed" class="primary-button" type="button" :disabled="busy !== ''" aria-keyshortcuts="E" @click="emit('edit')">
           <UiIcon name="pencil" />
           Edit booking
         </button>
@@ -117,14 +175,17 @@
 </template>
 
 <script lang="ts">
-export type BookingBusy = '' | 'paid' | 'confirm' | 'void' | 'restore';
+export type BookingBusy = '' | 'paid' | 'advance' | 'close' | 'reopen' | 'refund' | 'void' | 'restore';
 </script>
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import type { Booking } from '../api';
+import type { Booking, PackageOption } from '../api';
+import { completeBlock, isCounted, nextStep } from '../bookingFlow';
 import { peso, stateLabel } from '../format';
 import { formatDate } from '../periods';
+import BookingSteps from './BookingSteps.vue';
+import ChangePlanPanel from './ChangePlanPanel.vue';
 import Drawer from './Drawer.vue';
 import RecordHistory from './RecordHistory.vue';
 import UiIcon from './UiIcon.vue';
@@ -134,42 +195,72 @@ const props = withDefaults(
   defineProps<{
     open: boolean;
     booking: Booking | null;
+    packages: PackageOption[];
+    today: string;
+    canManage: boolean;
     canSeeHistory: boolean;
     historyVersion?: number;
     busy?: BookingBusy;
     voidError?: string;
+    closeError?: string;
     actionError?: string;
   }>(),
-  { historyVersion: 0, busy: '', voidError: '', actionError: '' },
+  { historyVersion: 0, busy: '', voidError: '', closeError: '', actionError: '' },
 );
 
 const emit = defineEmits<{
   close: [];
   edit: [];
   'mark-paid': [];
-  confirm: [];
+  advance: [];
+  open: [string];
+  'cancel-booking': [string];
+  rebook: [{ reason: string; travelDate: string; packageId: string | null }];
+  reopen: [];
+  refund: [];
   restore: [];
   void: [string];
 }>();
 
-const askVoid = ref(false);
+const asking = ref<'' | 'cancel' | 'rebook' | 'void'>('');
 
 const canMarkPaid = computed(() => props.booking !== null && props.booking.paymentStatus !== 'Paid');
-const canConfirm = computed(() => props.booking !== null && props.booking.bookingStatus !== 'Confirmed');
+const canRefund = computed(
+  () => props.booking?.bookingStatus === 'Cancelled' && ['Paid', 'Partially Paid'].includes(props.booking.paymentStatus),
+);
+const next = computed(() => (props.booking ? nextStep(props.booking) : null));
+const block = computed(() => (props.booking ? completeBlock(props.booking, props.today) : ''));
 
-// A different booking, or the panel reopening, starts without a half-finished void.
+// A different booking, or the panel reopening, starts without a half-finished question.
 watch(
   () => [props.open, props.booking?.id],
   () => {
-    askVoid.value = false;
+    asking.value = '';
   },
 );
-
-function startVoid() {
-  askVoid.value = true;
-}
 
 function badge(value: string): string {
   return 'status-' + value.toLowerCase().replace(/[^a-z0-9]+/g, '-');
 }
 </script>
+
+<style scoped>
+.complete-note {
+  flex-basis: 100%;
+}
+
+.detail-closed {
+  display: grid;
+  gap: 4px;
+  padding: 12px 14px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-sunken);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}
+
+.detail-closed-actions:not(:empty) {
+  margin-top: 6px;
+}
+</style>

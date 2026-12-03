@@ -58,7 +58,7 @@ public static class ReportBuilder
 
     public static Report Build(AppDbContext db, DateOnly today, DateOnly? from, DateOnly? to)
     {
-        var bookings = db.Bookings.Where(b => b.VoidedAt == null).ToList();
+        var bookings = db.Bookings.Where(Booking.Counted).ToList();
         var expenses = db.Expenses.Where(e => e.VoidedAt == null).ToList();
 
         // A period that runs past today is read up to today, and compared with the same stretch
