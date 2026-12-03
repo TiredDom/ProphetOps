@@ -278,7 +278,28 @@ test('Search, help and keyboard shortcuts', async (t) => {
     await page.close();
   });
 
-  await t.test('7. The page holds still behind Help, and / only searches a list', async () => {
+  await t.test('7. Esc closes the form and leaves the record it was opened from', async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await route(page);
+    await page.goto(`${BASE_URL}/bookings`);
+    await page.locator('.row-open').first().click();
+    const detail = page.getByRole('dialog', { name: /^Booking / });
+    await detail.waitFor();
+    await page.waitForTimeout(300);
+    await page.keyboard.press('e');
+    const form = page.getByRole('dialog', { name: 'Edit booking' });
+    await form.waitFor();
+    await page.waitForTimeout(300);
+    await page.keyboard.press('Escape');
+    await form.waitFor({ state: 'detached' });
+    await page.waitForTimeout(400);
+    assert.ok(await detail.isVisible(), 'The booking is still open');
+    await page.keyboard.press('Escape');
+    await detail.waitFor({ state: 'detached' });
+    await page.close();
+  });
+
+  await t.test('8. The page holds still behind Help, and / only searches a list', async () => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 420 } });
     await route(page);
     await page.goto(`${BASE_URL}/bookings`);

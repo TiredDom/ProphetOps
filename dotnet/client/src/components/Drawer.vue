@@ -124,6 +124,8 @@ function onKeydown(event: KeyboardEvent) {
   if (event.key !== 'Escape' || !props.open) return;
   // A lightbox or menu opened from inside the panel closes first.
   if (event.defaultPrevented) return;
+  // Closing a form can bring back the panel it was opened from; one Esc must not close that too.
+  event.preventDefault();
   if (confirming.value) keepEditing();
   else requestClose();
 }
