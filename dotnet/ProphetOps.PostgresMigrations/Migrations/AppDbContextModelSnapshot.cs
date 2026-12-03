@@ -279,6 +279,22 @@ namespace ProphetOps.PostgresMigrations.Migrations
                     b.ToTable("Expenses", "prophetops");
                 });
 
+            modelBuilder.Entity("ProphetOps.Domain.SlotAlerts", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Critical")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Low")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("SlotAlerts", "prophetops");
+                });
+
             modelBuilder.Entity("ProphetOps.Domain.TravelPackage", b =>
                 {
                     b.Property<int>("Id")

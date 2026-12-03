@@ -105,6 +105,7 @@ async function routeRecords(page, user = owner) {
   await page.route('**/api/forecast**', (route) => route.fulfill({ status: 404, contentType: 'application/json', body: '{}' }));
   await page.route('**/api/bookings', (route) => route.fulfill(json({ bookings, packages: packages.map((p) => ({ ...p })) })));
   await page.route('**/api/inventory', (route) => route.fulfill(json(packages)));
+  await page.route('**/api/slot-alerts', (route) => route.fulfill(json(route.request().postDataJSON() ?? { low: 12, critical: 2 })));
   await page.route('**/api/expenses', (route) => route.fulfill(json(expenses)));
   await page.route('**/api/activity**', (route) => {
     activityRequests.push(route.request().url());
@@ -282,19 +283,18 @@ test('Bookings, Packages and Expenses lists', async (t) => {
 
       await page.goto(`${BASE_URL}/bookings`);
       await page.waitForSelector('.record-item');
-      await page.getByRole('button', { name: 'More', exact: true }).click();
+      await page.getByRole('button', { name: 'List options', exact: true }).click();
       const menu = page.getByRole('menu');
       await menu.waitFor();
       assert.deepEqual(
         (await menu.getByRole('menuitem').allInnerTexts()).map((text) => text.split('\n')[0]),
         ['Export bookings', 'Import from a file'],
       );
-      // The More button starts the row at the left edge, so the menu has to open towards the right.
       const box = await menu.boundingBox();
-      assert.ok(box.x >= 0 && box.x + box.width <= width, `The More menu at ${width}px runs from ${Math.round(box.x)} to ${Math.round(box.x + box.width)}`);
+      assert.ok(box.x >= 0 && box.x + box.width <= width, `The options menu at ${width}px runs from ${Math.round(box.x)} to ${Math.round(box.x + box.width)}`);
       await page.keyboard.press('Escape');
       await page.getByRole('menu').waitFor({ state: 'detached' });
-      assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-haspopup')), 'menu', 'Focus returns to the More button');
+      assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-haspopup')), 'menu', 'Focus returns to the options button');
       await page.close();
     }
   });
@@ -317,7 +317,7 @@ test('Bookings, Packages and Expenses lists', async (t) => {
 
     await page.goto(`${BASE_URL}/expenses?period=month`);
     await page.waitForSelector('.records-table');
-    await page.getByRole('button', { name: 'More', exact: true }).click();
+    await page.getByRole('button', { name: 'List options', exact: true }).click();
     const href = await page.getByRole('menuitem', { name: /Export expenses/ }).getAttribute('href');
     assert.equal(href, '/api/export/expenses.csv?from=2026-10-01&to=2026-10-31');
     assert.ok((await summary(page)).includes('₱350,000 total'));
@@ -360,5 +360,38 @@ test('Bookings, Packages and Expenses lists', async (t) => {
     assert.equal(await page.locator('.records-table .row-open').first().innerText(), 'Gamma Tour');
     assert.ok((await page.locator('.records-table .record-row').first().innerText()).includes('1 left'));
     await page.close();
+  });
+
+  await t.test('10. The slot levels explain and filter the statuses, and a manager can change them', async () => {
+    const page = await browser.newPage({ viewport: { width: 375, height: 812 } });
+    await routeRecords(page);
+    await page.goto(`${BASE_URL}/packages`);
+    await page.locator('.level-range').first().waitFor();
+    assert.deepEqual(await page.locator('.level-range').allInnerTexts(), ['0–2 left', '3–12 left', '13+ left']);
+
+    await page.getByRole('button', { name: /^Critical/ }).click();
+    await page.waitForURL(/stock=critical/);
+    assert.deepEqual(await page.locator('.record-item-title').allInnerTexts(), ['Gamma Tour']);
+
+    await page.getByRole('button', { name: 'List options' }).click();
+    await page.getByRole('menuitem', { name: /Set slot levels/ }).click();
+    const panel = page.getByRole('dialog', { name: 'Set slot levels' });
+    await panel.getByLabel('Critical', { exact: false }).and(page.locator('input')).fill('20');
+    await panel.getByRole('button', { name: 'Raise the Low level' }).click();
+    assert.equal(await panel.locator('#slot-level-low').inputValue(), '22', 'Low is pushed above Critical, then raised');
+
+    const request = page.waitForRequest((r) => r.url().endsWith('/api/slot-alerts') && r.method() === 'PUT');
+    await panel.getByRole('button', { name: 'Save levels' }).click();
+    assert.deepEqual((await request).postDataJSON(), { low: 22, critical: 20 });
+    await panel.waitFor({ state: 'detached' });
+    await page.close();
+
+    const staffPage = await browser.newPage({ viewport: { width: 375, height: 812 } });
+    await routeRecords(staffPage, { ...owner, role: 'Staff' });
+    await staffPage.goto(`${BASE_URL}/packages`);
+    await staffPage.locator('.level-range').first().waitFor();
+    await staffPage.getByRole('button', { name: 'List options' }).click();
+    assert.equal(await staffPage.getByRole('menuitem', { name: /Set slot levels/ }).count(), 0);
+    await staffPage.close();
   });
 });

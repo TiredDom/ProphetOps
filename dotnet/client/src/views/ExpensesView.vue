@@ -1,7 +1,7 @@
 <template>
   <AppShell title="Expenses">
     <template #actions>
-      <ActionMenu :items="menuItems" />
+      <ActionMenu v-if="!loading && expenses.length === 0" :items="menuItems" />
       <button class="primary-button" type="button" aria-keyshortcuts="N" @click="openForm">
         <UiIcon name="plus" />
         Add expense
@@ -184,6 +184,7 @@
               <option v-for="option in sortOptions" :key="option.key" :value="option.key">{{ option.label }}</option>
             </select>
           </label>
+          <ActionMenu compact label="List options" :items="menuItems" />
         </div>
 
         <div v-if="categoryTotals.length" class="category-split">
@@ -476,7 +477,7 @@ const exportHref = computed(() => {
   return '/api/export/expenses.csv' + (query ? '?' + query : '');
 });
 
-// Export sits in the More menu, as it does on Bookings and Packages, and follows the period chosen.
+// Export sits in the list’s options menu, as it does on Bookings and Packages, and follows the period chosen.
 const menuItems = computed<ActionMenuItem[]>(() => [
   {
     label: 'Export expenses',

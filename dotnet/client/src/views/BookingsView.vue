@@ -1,7 +1,7 @@
 <template>
   <AppShell title="Bookings">
     <template #actions>
-      <ActionMenu :items="menuItems" />
+      <ActionMenu v-if="!loading && bookings.length === 0" :items="menuItems" />
       <button class="primary-button" type="button" aria-keyshortcuts="N" @click="openForm">
         <UiIcon name="plus" />
         Add booking
@@ -126,7 +126,7 @@
             label="Client or agency partner"
             wide
             :error="errors.client"
-            :note="theirNote('client')"
+            :note="theirNote('client') || duplicateNote"
             :note-action="theirNote('client') ? 'Use saved value' : undefined"
             @note-action="useTheirs('client')"
             v-slot="f"
@@ -248,6 +248,7 @@
           <FormField
             :id="fieldId('paymentStatus')"
             label="Payment status"
+            :error="errors.paymentStatus"
             :note="theirNote('paymentStatus')"
             :note-action="theirNote('paymentStatus') ? 'Use saved value' : undefined"
             @note-action="useTheirs('paymentStatus')"
@@ -261,9 +262,11 @@
           </FormField>
 
           <FormField
+            v-if="editing"
             :id="fieldId('bookingStatus')"
             label="Booking status"
             wide
+            :error="errors.bookingStatus"
             :note="theirNote('bookingStatus')"
             :note-action="theirNote('bookingStatus') ? 'Use saved value' : undefined"
             @note-action="useTheirs('bookingStatus')"
@@ -463,6 +466,7 @@
               <option v-for="option in sortOptions" :key="option.key" :value="option.key">{{ option.label }}</option>
             </select>
           </label>
+          <ActionMenu compact label="List options" :items="menuItems" />
         </div>
 
         <div class="records-filters" role="group" aria-label="Filter by payment">
@@ -721,6 +725,8 @@ const returnToDetail = ref(false);
 
 // Set once someone has been told the price is far above the usual, so the next save confirms it.
 const confirmUnusual = ref(false);
+// Set when the server finds the same booking already recorded; saving again keeps both.
+const duplicateNote = ref('');
 // The server's own wording, when it queried the price before the form did.
 const serverUnusual = ref('');
 
@@ -1364,10 +1370,15 @@ watch(
   },
 );
 
-const priceLocked = computed(() => editing.value && isPriceLocked(original.value?.bookingStatus, canManageRecords.value));
-const statusOptions = computed(() =>
-  statusChoices(editing.value ? original.value?.bookingStatus ?? form.bookingStatus : null, canManageRecords.value),
+watch(
+  () => [form.client, form.ds, form.travelDate, form.package],
+  () => {
+    duplicateNote.value = '';
+  },
 );
+
+const priceLocked = computed(() => editing.value && isPriceLocked(original.value?.bookingStatus, canManageRecords.value));
+const statusOptions = computed(() => statusChoices(original.value?.bookingStatus ?? form.bookingStatus, canManageRecords.value));
 
 const selectedPackage = computed(() =>
   form.mode === 'package' ? packages.value.find((p) => p.id === form.packageId) ?? null : null,
@@ -1459,6 +1470,7 @@ const priceNote = computed(() => {
 
 const saveLabel = computed(() => {
   if (saving.value) return 'Saving…';
+  if (duplicateNote.value) return 'Save as a separate booking';
   if (confirmUnusual.value && (unusualAmount.value || serverUnusual.value)) return 'Save with this price';
   return editing.value ? 'Save changes' : 'Save booking';
 });
@@ -1573,6 +1585,7 @@ function clearFormState() {
   formError.value = '';
   mergeNotice.value = '';
   theirValues.value = {};
+  duplicateNote.value = '';
   confirmUnusual.value = false;
   serverUnusual.value = '';
   pendingRecovery.value = null;
@@ -1910,13 +1923,15 @@ function toPayload(): BookingInput {
     destination: form.destination,
     grossRevenue: form.grossRevenue,
     paymentStatus: form.paymentStatus,
-    bookingStatus: form.bookingStatus,
+    // A new booking always starts at the first step, whatever an older draft held.
+    bookingStatus: editing.value ? form.bookingStatus : 'Pending',
     staffAssigned: form.staffAssigned,
     source: form.source,
     notes: form.notes,
     travelDate: form.travelDate || null,
     revision: form.revision,
     confirmUnusual: confirmUnusual.value,
+    confirmDuplicate: duplicateNote.value !== '',
   };
 }
 
@@ -1979,6 +1994,11 @@ async function save() {
       serverUnusual.value = e.message;
       confirmUnusual.value = true;
       void focusField('grossRevenue');
+      return;
+    }
+    if (e instanceof ApiError && e.code === 'possible_duplicate') {
+      duplicateNote.value = e.message;
+      void focusField('client');
       return;
     }
     if (!editing.value && (!(e instanceof ApiError) || e.status >= 500 || e.status === 409)) {
@@ -2106,6 +2126,7 @@ watch(() => route.query.open, (value) => {
 
 .trip-name {
   display: block;
+  overflow-wrap: anywhere;
   color: var(--color-text-primary);
 }
 

@@ -42,7 +42,6 @@ public class PackageCsvTests : IDisposable
         Assert.Equal("3D2N", row.Duration);
         Assert.Equal("Hotel, dives, transfers", row.Inclusions);
         Assert.Equal(10, row.Slots);
-        Assert.Equal("Low", row.Status);
         Assert.Equal(2, row.Line);
     }
 
@@ -98,28 +97,14 @@ public class PackageCsvTests : IDisposable
     }
 
     [Fact]
-    public void Refuses_a_status_it_does_not_know()
+    public void Ignores_a_status_column_because_the_status_comes_from_the_slots()
     {
         var result = PackageCsv.Parse(
             "package,destination,price,status\n"
             + "Siquijor Dive Package,Siquijor,15000,Sold Out\n");
 
-        Assert.Empty(result.Rows);
-        var problem = Assert.Single(result.Problems);
-        Assert.Equal(2, problem.Line);
-        Assert.Contains("'Sold Out' is not a package status", problem.Reason);
-        Assert.Contains("Normal, Low, or Critical", problem.Reason);
-    }
-
-    [Fact]
-    public void Reads_a_status_whatever_its_casing_and_writes_it_properly()
-    {
-        var result = PackageCsv.Parse(
-            "package,destination,price,status\n"
-            + "Siquijor Dive Package,Siquijor,15000,critical\n");
-
         Assert.Empty(result.Problems);
-        Assert.Equal("Critical", Assert.Single(result.Rows).Status);
+        Assert.Single(result.Rows);
     }
 
     [Fact]

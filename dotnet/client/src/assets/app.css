@@ -1212,6 +1212,7 @@ html {
 
 .records-panel {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 14px;
 }
 
@@ -1228,7 +1229,8 @@ html {
     max-width: 360px;
 }
 
-.records-tools .records-sort {
+.records-tools .records-sort,
+.records-tools .action-menu {
     margin-left: auto;
 }
 
@@ -1385,6 +1387,7 @@ html {
 .row-open {
     display: block;
     max-width: 100%;
+    overflow-wrap: anywhere;
     padding: 0;
     border: 0;
     background: none;
@@ -1502,11 +1505,16 @@ th.num .sort-button {
     text-decoration-color: var(--color-text-faint);
 }
 
-/* Tablets and phones: search gets its own row, the period and sort share the next. */
+/* Tablets and phones: search and the list's options share a row, the period and sort the next. */
 @media (max-width: 860px) {
     .records-tools .search-field {
-        flex: 1 1 100%;
+        flex: 1 1 calc(100% - 80px);
+        min-width: 0;
         max-width: none;
+        order: -1;
+    }
+
+    .records-tools .action-menu {
         order: 0;
     }
 

@@ -70,6 +70,21 @@ public class DemandSeriesTests
     }
 
     [Fact]
+    public void A_stray_early_booking_does_not_stretch_the_history()
+    {
+        using var db = NewDb();
+        FillMonths(db, new DateOnly(2024, 1, 1), 24);
+        AddBooking(db, 1990, 1, 100000);
+        db.SaveChanges();
+
+        var series = DemandSeriesBuilder.Build(db, new DateOnly(2026, 2, 10));
+
+        Assert.Equal(24, series.Values.Count);
+        Assert.All(series.Values, value => Assert.Equal(100000, value));
+        Assert.Equal(new DateOnly(2025, 12, 1), series.LastMonth);
+    }
+
+    [Fact]
     public void Excludes_the_running_month_so_a_partial_total_is_not_read_as_a_collapse()
     {
         using var db = NewDb();

@@ -21,7 +21,8 @@ public record BookingRequest(
     string? Notes,
     bool ConfirmUnusual = false,
     int? Revision = null,
-    string? TravelDate = null);
+    string? TravelDate = null,
+    bool ConfirmDuplicate = false);
 
 public record RebookRequest(string? NewId, string? Reason, string? TravelDate, string? PackageId, int? Revision = null);
 

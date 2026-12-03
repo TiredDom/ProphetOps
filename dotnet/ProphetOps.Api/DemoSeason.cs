@@ -40,7 +40,6 @@ public static class DemoSeason
             var before = package.AvailableSlots;
             package.AvailableSlots = good ? Math.Max(1, (int)(before * 0.4)) : before + 12;
             package.SoldCount = Math.Max(0, package.SoldCount + before - package.AvailableSlots);
-            package.Status = package.AvailableSlots switch { <= 5 => "Critical", <= 12 => "Low", _ => "Normal" };
         }
     }
 

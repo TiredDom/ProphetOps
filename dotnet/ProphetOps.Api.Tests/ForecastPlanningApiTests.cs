@@ -52,7 +52,7 @@ public class ForecastPlanningApiTests
 
     private static TravelPackage Package(AppDbContext db, string code, string name, int price, int open)
     {
-        var package = new TravelPackage { Code = code, PackageName = name, Destination = "Planning destination", BasePrice = price, AvailableSlots = open, Status = "Normal" };
+        var package = new TravelPackage { Code = code, PackageName = name, Destination = "Planning destination", BasePrice = price, AvailableSlots = open };
         db.TravelPackages.Add(package);
         return package;
     }

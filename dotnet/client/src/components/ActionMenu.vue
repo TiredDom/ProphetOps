@@ -1,11 +1,13 @@
 <template>
-  <div ref="root" class="action-menu" @focusout="onFocusOut">
+  <div ref="root" class="action-menu" :class="{ 'is-compact': compact }" @focusout="onFocusOut">
     <button
       :id="triggerId"
       ref="trigger"
       class="secondary-button action-menu-trigger"
       type="button"
       aria-haspopup="menu"
+      :aria-label="compact ? label : undefined"
+      :title="compact ? label : undefined"
       :aria-expanded="open"
       :aria-controls="open ? menuId : undefined"
       @click="toggle"
@@ -13,7 +15,7 @@
       @keydown.up.prevent="show(items.length - 1)"
     >
       <UiIcon name="more" class="action-menu-icon" />
-      <span>{{ label }}</span>
+      <span v-if="!compact">{{ label }}</span>
     </button>
 
     <Transition name="action-menu">
@@ -77,7 +79,8 @@ let nextId = 0;
 import { nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import UiIcon from './UiIcon.vue';
 
-withDefaults(defineProps<{ items: ActionMenuItem[]; label?: string }>(), { label: 'More' });
+/** `compact` shows only the three dots; the label is still read out. */
+withDefaults(defineProps<{ items: ActionMenuItem[]; label?: string; compact?: boolean }>(), { label: 'More' });
 
 const id = ++nextId;
 const triggerId = `action-menu-trigger-${id}`;
@@ -179,6 +182,17 @@ defineExpose({ hide });
   font-size: 18px;
 }
 
+.is-compact .action-menu-trigger {
+  width: 38px;
+  padding: 0;
+}
+
+@media (max-width: 860px) {
+  .is-compact .action-menu-trigger {
+    width: 44px;
+  }
+}
+
 .action-menu-list {
   position: absolute;
   top: calc(100% + 6px);
@@ -245,7 +259,7 @@ defineExpose({ hide });
 /* On phones the menu button starts the actions row at the left edge, so the list opens from its
    left side instead of running off the screen. */
 @media (max-width: 640px) {
-  .action-menu-list {
+  .action-menu:not(.is-compact) .action-menu-list {
     right: auto;
     left: 0;
     transform-origin: top left;

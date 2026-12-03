@@ -34,7 +34,7 @@ public class RuntimeUpgradeMigrationTests : IDisposable
         Assert.Equal(1, CountRows(copiedPath, "TravelPackages"));
         Assert.Equal(1, CountRows(copiedPath, "Bookings"));
 
-        Assert.EndsWith("AddBookingOutcomes", db.Database.GetAppliedMigrations().Last());
+        Assert.EndsWith("AddSlotAlerts", db.Database.GetAppliedMigrations().Last());
         Assert.Equal(0, CountRows(copiedPath, "ObjectCleanupEntries"));
         Assert.Equal(0, CountRows(copiedPath, "DataProtectionKeys"));
         var user = Assert.Single(db.Users);

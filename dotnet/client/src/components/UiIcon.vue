@@ -14,6 +14,15 @@
       <line x1="12" y1="5.5" x2="12" y2="18.5" />
       <line x1="5.5" y1="12" x2="18.5" y2="12" />
     </template>
+    <template v-else-if="name === 'minus'">
+      <line x1="5.5" y1="12" x2="18.5" y2="12" />
+    </template>
+    <template v-else-if="name === 'sliders'">
+      <line x1="4" y1="8" x2="20" y2="8" />
+      <line x1="4" y1="16" x2="20" y2="16" />
+      <circle cx="9" cy="8" r="2.3" fill="var(--color-surface)" />
+      <circle cx="15" cy="16" r="2.3" fill="var(--color-surface)" />
+    </template>
     <template v-else-if="name === 'pencil'">
       <path d="M5 19h3.5L18.2 9.3a2.2 2.2 0 0 0-3.1-3.1L5.4 15.9Z" />
       <line x1="13.6" y1="7.7" x2="16.7" y2="10.8" />
@@ -152,6 +161,8 @@
 <script lang="ts">
 export type UiIconName =
   | 'plus'
+  | 'minus'
+  | 'sliders'
   | 'pencil'
   | 'void'
   | 'restore'
