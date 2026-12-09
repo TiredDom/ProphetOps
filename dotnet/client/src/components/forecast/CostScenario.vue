@@ -1,6 +1,14 @@
 <template>
-  <details v-if="allowed" class="content-panel scenario" :open="open" @toggle="onToggle">
-    <summary class="scenario-summary">
+  <component
+    :is="embedded ? 'section' : 'details'"
+    v-if="allowed"
+    v-bind="wrapperAttrs"
+  >
+    <div v-if="embedded" class="embedded-head">
+      <h3 :id="headingId" class="embedded-title">What the coming months could leave after costs</h3>
+      <p class="embedded-meta">An estimate from the revenue forecast and past spending</p>
+    </div>
+    <summary v-else class="scenario-summary">
       <span class="summary-text">
         <span class="scenario-title">What the coming months could leave after costs</span>
         <span class="summary-meta">An estimate from the revenue forecast and past spending</span>
@@ -58,12 +66,8 @@
       <p v-else-if="data && !data.ok" class="scenario-lead">{{ data.reason }}</p>
 
       <template v-else-if="data?.ok && data.total">
-        <p class="scenario-lead" aria-live="polite">
-          {{ assumption }} the {{ data.months.length }} {{ data.months.length === 1 ? 'month' : 'months' }} from
-          {{ firstMonth }} to {{ lastMonth }} would leave about
-          <strong :class="{ loss: data.total.afterCosts < 0 }">{{ peso(data.total.afterCosts) }}</strong> after costs.
-          If every month came in at the low or the high end of its forecast range:
-          {{ peso(data.total.afterCostsLower) }} to {{ peso(data.total.afterCostsUpper) }}.
+        <p class="scenario-lead" :class="{ 'lead-loss': data.total.afterCosts < 0 }" aria-live="polite">
+          <HighlightedText :text="leadText" />
         </p>
 
         <div class="table-scroll">
@@ -115,8 +119,23 @@
         </p>
       </template>
     </div>
-  </details>
+  </component>
 </template>
+
+<script lang="ts">
+/** What the band above the estimate shows about it in one line. */
+export interface ScenarioSummary {
+  status: 'loading' | 'ready' | 'unavailable' | 'error';
+  /** Revenue left after costs over the months, when ready; below zero when costs would be higher. */
+  amount?: number;
+  /** "Dec 2026 to Jan 2027". */
+  months?: string;
+  /** "if spending stays at 68.2% of revenue". */
+  assumption?: string;
+  /** Why there is no estimate, when unavailable. */
+  reason?: string;
+}
+</script>
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
@@ -124,13 +143,26 @@ import { api, describeError, type CostScenario } from '../../api';
 import { peso, pesoCompact } from '../../format';
 import { canSeeForecast } from '../../nav';
 import { useAuth } from '../../stores/auth';
+import HighlightedText from '../HighlightedText.vue';
 import Skeleton from '../Skeleton.vue';
 import UiIcon from '../UiIcon.vue';
+
+const props = withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false });
+const emit = defineEmits<{ summary: [summary: ScenarioSummary] }>();
+
+const headingId = `cost-scenario-title-${Math.random().toString(36).slice(2, 8)}`;
 
 const { state: auth } = useAuth();
 const allowed = computed(() => canSeeForecast(auth.user?.role));
 
 const open = ref(false);
+
+// A card of its own, or the white half of a forecast band that carries the heading.
+const wrapperAttrs = computed(() =>
+  props.embedded
+    ? { class: 'scenario-embedded', 'aria-labelledby': headingId }
+    : { class: 'content-panel scenario', open: open.value || undefined, onToggle },
+);
 const basis = ref<CostScenario['basis']>('share');
 const shareText = ref('');
 const data = ref<CostScenario | null>(null);
@@ -176,10 +208,55 @@ const assumption = computed(() => {
 const firstMonth = computed(() => data.value?.months[0]?.month ?? '');
 const lastMonth = computed(() => data.value?.months[data.value.months.length - 1]?.month ?? '');
 
+// The summary sentence, as plain text; HighlightedText bolds its amounts and months.
+const leadText = computed(() => {
+  const total = data.value?.total;
+  if (!data.value || !total) return '';
+  const n = data.value.months.length;
+  return (
+    `${assumption.value} the ${n} ${n === 1 ? 'month' : 'months'} from ${firstMonth.value} to ${lastMonth.value} ` +
+    `would leave about ${peso(total.afterCosts)} after costs. ` +
+    `If every month came in at the low or the high end of its forecast range: ` +
+    `${peso(total.afterCostsLower)} to ${peso(total.afterCostsUpper)}.`
+  );
+});
+
 const preview = computed(() => {
   const total = data.value?.ok ? data.value.total : null;
   return total ? `about ${pesoCompact(total.afterCosts)}, ${shortMonth(firstMonth.value)} to ${shortMonth(lastMonth.value)}` : '';
 });
+
+// Read from the answer itself, so the words never run ahead of a share still being typed.
+const summaryAssumption = computed(() => {
+  const scenario = data.value;
+  if (!scenario) return '';
+  if (scenario.basis === 'last-year') return 'if spending repeats the same months last year';
+  const share = scenario.share ?? scenario.recordedShare;
+  if (share == null) return '';
+  const recorded = scenario.recordedShare != null && Math.abs(share - scenario.recordedShare) < 0.0005;
+  return `if spending ${recorded ? 'stays at' : 'takes'} ${percentText(share)}% of revenue`;
+});
+
+// The estimate in one line, for a band that shows it above this sheet.
+const summary = computed<ScenarioSummary>(() => {
+  const scenario = data.value;
+  if (!scenario) return { status: error.value ? 'error' : 'loading' };
+  if (!scenario.ok || !scenario.total) {
+    return { status: 'unavailable', reason: scenario.reason ?? 'There is not enough history for an estimate yet.' };
+  }
+  const first = shortMonth(firstMonth.value);
+  const last = shortMonth(lastMonth.value);
+  return {
+    status: 'ready',
+    amount: scenario.total.afterCosts,
+    months: first === last ? first : `${first} to ${last}`,
+    assumption: summaryAssumption.value,
+  };
+});
+
+watch(summary, (value) => emit('summary', value), { immediate: true });
+
+defineExpose({ reload: () => load() });
 
 async function load() {
   if (!allowed.value) return;
@@ -240,6 +317,30 @@ function joinNames(names: string[]): string {
 </script>
 
 <style scoped>
+.scenario-embedded {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+.embedded-head {
+  display: grid;
+  gap: 2px;
+}
+
+.embedded-title {
+  margin: 0;
+  color: var(--color-text-primary);
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.embedded-meta {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 13px;
+}
+
 .scenario {
   padding-top: 0;
   padding-bottom: 0;
@@ -302,21 +403,31 @@ function joinNames(names: string[]): string {
 .summary-preview {
   display: flex;
   justify-content: flex-end;
+  min-width: 0;
 }
 
 .summary-chip {
-  padding: 3px 10px;
+  max-width: 100%;
+  padding: 4px 12px;
   border-radius: var(--radius-pill);
   background: var(--color-model-soft);
   color: var(--color-model-ink);
-  font-size: var(--text-xs);
-  font-weight: 600;
+  font-size: var(--text-base);
+  font-weight: 700;
+  line-height: 1.4;
   font-variant-numeric: lining-nums tabular-nums;
-  white-space: nowrap;
+  /* Wide screens keep it on one line; anywhere narrower it wraps instead of pushing the page sideways. */
+  overflow-wrap: anywhere;
+}
+
+@media (min-width: 761px) {
+  .summary-chip {
+    white-space: nowrap;
+  }
 }
 
 .chip-label {
-  color: var(--color-text-muted);
+  color: var(--color-text-secondary);
   font-weight: 500;
 }
 
@@ -488,17 +599,16 @@ function joinNames(names: string[]): string {
   max-width: 75ch;
   margin: 0;
   color: var(--color-text-secondary);
-  font-size: var(--text-base);
-  line-height: 1.55;
+  font-size: var(--text-md);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
 }
 
-.scenario-lead strong {
-  color: var(--color-text-primary);
-  font-weight: 650;
-  font-variant-numeric: lining-nums tabular-nums;
+.scenario-lead :deep(.hl) {
+  color: var(--color-model-ink);
 }
 
-.scenario-lead strong.loss {
+.scenario-lead.lead-loss :deep(.hl) {
   color: var(--color-danger-ink);
 }
 
@@ -562,6 +672,7 @@ function joinNames(names: string[]): string {
 
   .summary-chip {
     white-space: normal;
+    border-radius: var(--radius-lg);
   }
 }
 
@@ -591,10 +702,6 @@ function joinNames(names: string[]): string {
   /* The range may take two lines so the four columns keep to a phone's width. */
   .range {
     white-space: normal;
-  }
-
-  .scenario-lead {
-    font-size: var(--text-sm);
   }
 
   .share-control {

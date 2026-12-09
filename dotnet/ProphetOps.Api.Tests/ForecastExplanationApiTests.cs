@@ -66,11 +66,11 @@ public class ForecastExplanationApiTests
         Assert.Equal("rules", worded.GetProperty("source").GetString());
         Assert.False(worded.GetProperty("aiAvailable").GetBoolean());
         Assert.Empty(worded.GetProperty("aiModels").EnumerateArray());
-        Assert.StartsWith("Booking revenue is forecast to", worded.GetProperty("summary").GetString());
+        Assert.StartsWith("Booking revenue is expected to be highest in", worded.GetProperty("summary").GetString());
         var points = worded.GetProperty("points").EnumerateArray().Select(p => p.GetString()!).ToList();
-        Assert.Equal(4, points.Count);
-        Assert.Contains(points, p => p.Contains("80% range", StringComparison.Ordinal));
-        Assert.Contains(points, p => p.StartsWith("Tested on ", StringComparison.Ordinal));
+        Assert.Equal(3, points.Count);
+        Assert.Contains(points, p => p.StartsWith("No forecast is exact", StringComparison.Ordinal));
+        Assert.Contains(points, p => p.StartsWith("Tried on ", StringComparison.Ordinal));
 
         var asked = await Body(await client.PostAsync("/api/forecast/explanation", null));
 
@@ -202,7 +202,7 @@ public class ForecastExplanationApiTests
 
         Assert.Equal("rules", worded.GetProperty("source").GetString());
         Assert.Equal("unavailable", worded.GetProperty("fallbackReason").GetString());
-        Assert.StartsWith("Booking revenue is forecast to", worded.GetProperty("summary").GetString());
+        Assert.StartsWith("Booking revenue is expected to be highest", worded.GetProperty("summary").GetString());
         Assert.Equal(Chain, gemini.Requests.Select(r => r.Model));
     }
 
@@ -253,7 +253,7 @@ public class ForecastExplanationApiTests
 
         Assert.Equal("rules", worded.GetProperty("source").GetString());
         Assert.Equal("unknown-figure", worded.GetProperty("fallbackReason").GetString());
-        Assert.StartsWith("Booking revenue is forecast to", worded.GetProperty("summary").GetString());
+        Assert.StartsWith("Booking revenue is expected to be highest", worded.GetProperty("summary").GetString());
         Assert.Equal(Chain, gemini.Requests.Select(r => r.Model));
     }
 
@@ -451,19 +451,47 @@ public class ForecastExplanationApiTests
         var (summary, points) = ForecastWording.Write(SampleFacts());
 
         Assert.Equal(
-            "Booking revenue is forecast to rise about 8.4% from October 2026 to March 2027, against the last six recorded months, " +
-            "with the highest month March 2027 at about ₱1,309,876.",
+            "Booking revenue is expected to be highest in March 2027, at about ₱1.31M. " +
+            "From October 2026 to March 2027 it comes to about ₱6.90M, about 8% more than the six months up to September 2026.",
             summary);
         Assert.Equal(
-            "Each month comes with an 80% range: for March 2027, ₱1,102,000 to ₱1,517,000. In about 8 months out of 10 the recorded figure should land inside it.",
+            "No forecast is exact: March 2027 could come in anywhere from about ₱1.10M to ₱1.52M. " +
+            "About 8 months in 10 should land inside the likely range shown on the chart.",
             points[0]);
-        Assert.Equal("Across the six months that is about ₱6,900,000 in booking revenue, before any costs.", points[1]);
         Assert.Equal(
-            "Tested on 63 forecasts of months it had not seen (September 2025 to September 2026), it missed by 7.4% on average, " +
-            "less than the 11.6% of repeating the same month last year, and the recorded figure fell inside the range in 52 of them.",
-            points[2]);
-        Assert.Equal("It learns from the bookings recorded up to September 2026.", points[3]);
+            "Tried on 63 forecasts of past months it had not seen, it was off by about 7% on average, " +
+            "less than simply using last year's figure for the same month (about 12%). " +
+            "The actual figure landed inside the likely range 52 times out of 63.",
+            points[1]);
+        Assert.Equal("It is based on the bookings recorded up to September 2026.", points[2]);
+        Assert.Equal(3, points.Count);
         Assert.True(ExplanationFigures.AllKnown(summary, points, SampleFacts()), "ProphetOps' own wording passes its own check");
+    }
+
+    [Fact]
+    public void The_rules_wording_names_months_with_no_bookings_as_the_bands_do_and_says_when_last_year_did_better()
+    {
+        var facts = SampleFacts() with
+        {
+            Measure = DemandMeasure.Passengers,
+            Direction = "down",
+            ChangePercent = -5.1,
+            PassedMonths = ["October 2026", "November 2026"],
+            Test = new FactTest("September 2025", "September 2026", 13, 63, 46.2, 41.3, 45, 71, -12),
+        };
+
+        var (summary, points) = ForecastWording.Write(facts);
+
+        Assert.Equal(
+            "Passenger numbers are expected to be highest in March 2027, at about 1,309,876 passengers. " +
+            "From October 2026 to March 2027 they come to about 6,900,000 passengers, about 5% less than the six months up to September 2026.",
+            summary);
+        Assert.Contains("it was off by about 46% on average, more than simply using last year's figure for the same month (about 41%).", points[1]);
+        Assert.Equal(
+            "No bookings are recorded for October–November 2026, so the forecast is based on bookings up to September 2026. " +
+            "Record those months to bring it up to date.",
+            points[2]);
+        Assert.True(ExplanationFigures.AllKnown(summary, points, facts), "The wording passes its own figure check");
     }
 
     private static ForecastFacts SampleFacts() => new(

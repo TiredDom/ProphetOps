@@ -85,7 +85,7 @@ public class BookingsController : ControllerBase
         Apply(booking, request);
         _db.Bookings.Add(booking);
 
-        _mutations.Reserve(booking.TravelPackageId, booking.PassengerCount);
+        _mutations.Take(booking.TravelPackageId, booking.PassengerCount, booking.BookingStatus);
 
         AuditLog.Record(_db, User, AuditLog.Created, "Booking", booking.Code,
             $"{booking.Client}, {booking.PassengerCount} pax, P{booking.GrossRevenue:N0}");
@@ -134,10 +134,12 @@ public class BookingsController : ControllerBase
 
         Apply(booking, request);
 
+        // The seats go back from where they were, and are taken again for the booking as it is now:
+        // a step to Confirmed sells the seats it held, and a step back holds them again.
         if (!booking.IsVoided)
         {
-            _mutations.Release(previousPackageId, previousPassengers);
-            _mutations.Reserve(booking.TravelPackageId, booking.PassengerCount);
+            _mutations.Give(previousPackageId, previousPassengers, before.BookingStatus);
+            _mutations.Take(booking.TravelPackageId, booking.PassengerCount, booking.BookingStatus);
         }
 
         var changed = AuditLog.Difference(
@@ -173,7 +175,7 @@ public class BookingsController : ControllerBase
         booking.VoidReason = request.Reason.Trim();
 
         // The seats go back, unless cancelling or rebooking already gave them back.
-        if (booking.ClosedAt is null) _mutations.Release(booking.TravelPackageId, booking.PassengerCount);
+        if (booking.ClosedAt is null) _mutations.Give(booking.TravelPackageId, booking.PassengerCount, booking.BookingStatus);
 
         AuditLog.Record(_db, User, AuditLog.Voided, "Booking", booking.Code, booking.VoidReason);
         _db.SaveChanges();
@@ -193,7 +195,7 @@ public class BookingsController : ControllerBase
         if (booking.ClosedAt is null)
         {
             if (ReturnProblem(booking) is { } problem) return Conflict(Problem("reason", problem));
-            _mutations.Reserve(booking.TravelPackageId, booking.PassengerCount);
+            _mutations.Take(booking.TravelPackageId, booking.PassengerCount, booking.BookingStatus);
         }
 
         booking.VoidedAt = null;
@@ -282,7 +284,7 @@ public class BookingsController : ControllerBase
         Close(booking, BookingFlow.Rebooked, request.Reason);
         booking.RebookedTo = replacement.Code;
         if (SeatProblem(replacement) is { } seats) return Conflict(Problem("packageId", seats));
-        _mutations.Reserve(replacement.TravelPackageId, replacement.PassengerCount);
+        _mutations.Take(replacement.TravelPackageId, replacement.PassengerCount, replacement.BookingStatus);
         _db.Bookings.Add(replacement);
 
         AuditLog.Record(_db, User, AuditLog.Rebooked, "Booking", booking.Code, $"As {replacement.Code}, travelling {Iso(travel)}. {booking.CloseReason}");
@@ -313,7 +315,7 @@ public class BookingsController : ControllerBase
         booking.CloseReason = null;
         booking.StatusBeforeClose = null;
         booking.RebookedTo = null;
-        _mutations.Reserve(booking.TravelPackageId, booking.PassengerCount);
+        _mutations.Take(booking.TravelPackageId, booking.PassengerCount, booking.BookingStatus);
 
         AuditLog.Record(_db, User, AuditLog.Reopened, "Booking", booking.Code);
         _db.SaveChanges();
@@ -353,12 +355,13 @@ public class BookingsController : ControllerBase
 
     private void Close(Booking booking, string status, string reason)
     {
-        booking.StatusBeforeClose = booking.BookingStatus;
+        var step = booking.BookingStatus;
+        booking.StatusBeforeClose = step;
         booking.BookingStatus = status;
         booking.ClosedAt = DateTime.UtcNow;
         booking.ClosedBy = User.FindFirst(ClaimTypes.Email)?.Value;
         booking.CloseReason = reason.Trim();
-        _mutations.Release(booking.TravelPackageId, booking.PassengerCount);
+        _mutations.Give(booking.TravelPackageId, booking.PassengerCount, step);
     }
 
     private string? SeatProblem(Booking booking)
@@ -467,6 +470,7 @@ public class BookingsController : ControllerBase
             {
                 var before = booking.BookingStatus;
                 booking.BookingStatus = step;
+                _mutations.Move(booking.TravelPackageId, booking.PassengerCount, before, step);
                 if (before != booking.BookingStatus)
                     AuditLog.Record(_db, User, AuditLog.Updated, "Booking", booking.Code,
                         $"Status {before} → {booking.BookingStatus} (bulk)");

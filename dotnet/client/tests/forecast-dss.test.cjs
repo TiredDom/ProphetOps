@@ -198,13 +198,13 @@ test('The forecast leads Home and follows into the record pages', async (t) => {
 
     assert.equal(
       squash(await page.locator('.forecast-headline').innerText()),
-      'Revenue is forecast to climb to a December peak of ₱2.10M, then fall 36.2% in January 2027.',
+      'Revenue is forecast to climb to a December peak of ₱2.10M, then fall 36% in January 2027.',
     );
     assert.ok((await page.locator('.overview-subtitle').innerText()).includes('Holt-Winters'), 'The method is named');
     assert.ok((await page.locator('.overview-subtitle').innerText()).includes('37 months of bookings to July 2026'));
     const gap = squash(await page.locator('.forecast-gap').innerText());
     assert.ok(gap.includes('No bookings are recorded for August–September 2026'), gap);
-    assert.ok(gap.includes('works from July 2026'), gap);
+    assert.ok(gap.includes('so the forecast is based on bookings up to July 2026'), gap);
     await page.close();
   });
 
@@ -255,14 +255,20 @@ test('The forecast leads Home and follows into the record pages', async (t) => {
     await route(page);
     await page.goto(`${BASE_URL}/bookings`);
     const band = page.locator('.forecast-band');
-    await band.getByRole('button', { name: 'Show details' }).click();
+    // Wide screens show the band whole, with nothing to open first.
+    await band.locator('.pace-row', { hasText: 'Expected this month' }).waitFor();
     const text = squash(await band.innerText());
-    assert.ok(text.includes('October 2026 against the forecast'), text);
-    assert.ok(text.includes('₱12,000 recorded so far'), 'Only the active October booking counts: ' + text);
-    assert.ok(text.includes('₱1.31M forecast for October'), text);
-    assert.ok(text.includes('1 booking so far'), "Counts this month's active bookings: " + text);
-    assert.ok(text.includes('about 5 forecast, likely 2 to 9'), text);
-    assert.ok(text.includes('No bookings are recorded for August–September 2026'), text);
+    assert.ok(text.includes('How October is going'), text);
+    // Two plain lines: what has come in so far, and what the forecast expects for the whole month.
+    assert.ok(text.includes('So far ₱12k from 1 booking'), "Only this month's active booking counts: " + text);
+    assert.ok(text.includes('Expected this month ₱1.31M from about 5 bookings'), text);
+    assert.ok(!text.includes('likely'), 'No range to decode in the band: ' + text);
+    // The day of the month says how far in the month is.
+    assert.match(text, /Day \d+ of 31/);
+    assert.ok(
+      text.includes('No bookings are recorded for August–September 2026, so the forecast is based on bookings up to July 2026.'),
+      text,
+    );
     await page.close();
   });
 
@@ -279,25 +285,22 @@ test('The forecast leads Home and follows into the record pages', async (t) => {
     await page.close();
   });
 
-  await t.test('6. Packages shows the outlook beside the slots, and its button filters to low slots', async () => {
+  await t.test('6. Packages shows the outlook beside the slots, one fact a line', async () => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     await route(page);
     await page.goto(`${BASE_URL}/packages`);
     const band = page.locator('.forecast-band');
-    await band.getByRole('button', { name: 'Show details' }).click();
+    await band.getByText('Busiest month', { exact: true }).waitFor();
     const text = squash(await band.innerText());
     assert.ok(text.includes('Demand outlook'), text);
-    assert.ok(text.includes('Passenger numbers are forecast to peak in January 2027 at about 105'), text);
-    assert.ok(text.includes('32 slots are open across the catalog now'), 'Open slots across every package: ' + text);
-    assert.ok(text.includes("fewer than the peak month's forecast"), 'Says when the open slots fall short of the peak: ' + text);
+    assert.ok(text.includes('Busiest month January 2027 About 105 passengers expected'), text);
+    assert.ok(text.includes('Open slots 32 Across every package today'), 'Open slots across every package: ' + text);
+    assert.ok(text.includes('fewer than the passengers expected in the busiest month'), 'Says when the open slots fall short of the peak: ' + text);
+    assert.ok(!text.includes('low on slots'), 'The level cards below cover packages low on slots: ' + text);
     assert.ok(text.includes('not each package'), 'Says the forecast is not per package');
     assert.equal(await band.locator('.outlook-month').count(), 6);
-    assert.equal(squash(await band.locator('.outlook-month.peak .outlook-label').innerText()), 'Jan 27');
-    assert.equal(squash(await band.locator('.outlook-month.current .outlook-label').innerText()), 'Oct');
-
-    await band.getByRole('button', { name: 'Show it' }).click();
-    await page.waitForURL(/stock=low/);
-    assert.deepEqual(await page.locator('.records-table .row-open').allInnerTexts(), ['Alpha Escape']);
+    assert.equal(squash(await band.locator('.outlook-month.peak .outlook-month-label').innerText()), 'Jan 27');
+    assert.equal(squash(await band.locator('.outlook-month.current .outlook-month-label').innerText()), 'Oct');
     await page.close();
   });
 
@@ -306,14 +309,48 @@ test('The forecast leads Home and follows into the record pages', async (t) => {
     await route(page);
     await page.goto(`${BASE_URL}/expenses`);
     const band = page.locator('.forecast-band');
-    await band.getByRole('button', { name: 'Show details' }).click();
+    // On wide screens the suggestions show straight away, with nothing to open first.
+    await band.locator('.guide-list').waitFor();
+    assert.equal(await band.getByRole('button', { name: 'Show details' }).count(), 0);
     assert.ok(squash(await band.innerText()).includes('From the revenue forecast'));
+    assert.deepEqual(
+      (await band.locator('.guide-list .guide-action').allInnerTexts()).map(squash),
+      [
+        'Review expenses before approving new spending',
+        'Keep December commitments flexible',
+        'Review expense categories before January',
+      ],
+    );
+    // Two suggestions about December share one button, on the first of them.
+    assert.deepEqual(
+      (await band.locator('.guide-list .guide-button').allInnerTexts()).map(squash),
+      ['Show December 2025', 'Show January 2026'],
+    );
+    const link = band.getByRole('link', { name: 'See the forecast' });
+    assert.equal(await link.getAttribute('href'), '/home');
 
     const button = band.locator('.guide-button', { hasText: 'January 2026' });
     assert.equal(squash(await button.innerText()), 'Show January 2026');
     await button.click();
     await page.waitForURL(/from=2026-01-01&to=2026-01-31/);
     assert.equal(await button.getAttribute('aria-pressed'), 'true');
+    assert.deepEqual(await page.locator('.records-table .row-open').allInnerTexts(), ['Marketing']);
+    await page.close();
+  });
+
+  await t.test('7b. A month from the suggestions shows all of that month, whatever was searched before', async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await route(page);
+    // A search and the pending filter that would hide January's only expense.
+    await page.goto(`${BASE_URL}/expenses?q=Overhead&pending=1`);
+    const band = page.locator('.forecast-band');
+    await band.locator('.guide-list').waitFor();
+    await band.locator('.guide-button', { hasText: 'January 2026' }).click();
+    await page.waitForURL(/from=2026-01-01&to=2026-01-31/);
+    const query = new URL(page.url()).searchParams;
+    assert.equal(query.get('q'), null, page.url());
+    assert.equal(query.get('pending'), null, page.url());
+    assert.equal(await page.locator('.ledger-tools .search-field input').inputValue(), '');
     assert.deepEqual(await page.locator('.records-table .row-open').allInnerTexts(), ['Marketing']);
     await page.close();
   });
@@ -353,7 +390,7 @@ test('The forecast leads Home and follows into the record pages', async (t) => {
     await page.waitForSelector('.overview-title:has-text("Bookings forecast")');
     assert.equal(
       squash(await page.locator('.forecast-headline').innerText()),
-      'Bookings are forecast to climb to a December peak of about 8, then fall 19.7% in January 2027.',
+      'Bookings are forecast to climb to a December peak of about 8, then fall 20% in January 2027.',
     );
     const peakLink = page.locator('.rec-next').first();
     assert.equal(squash(await peakLink.innerText()), 'See packages low on slots');
@@ -384,55 +421,93 @@ test('The forecast leads Home and follows into the record pages', async (t) => {
     await page.goto(`${BASE_URL}/expenses`);
     const band = page.locator('.forecast-band');
     await band.waitFor();
-    assert.ok(squash(await band.locator('.band-summary').innerText()).includes('3 decisions on spending'));
+    // Folded, a phone shows the first suggestion itself rather than a count of them.
+    const peek = band.locator('.guide-peek');
+    await peek.waitFor();
+    assert.equal(squash(await peek.innerText()), 'Review expenses before approving new spending Revenue peaks in December, about 30% above November');
     assert.equal(await band.locator('.guide').isVisible(), false, 'Folded by default');
     await band.getByRole('button', { name: 'Show details' }).click();
     assert.equal(await band.locator('.guide').isVisible(), true);
+    assert.equal(await peek.count(), 0, 'Opened, the first suggestion is not shown twice');
     assert.equal(await page.locator('.forecast-pulse').isVisible(), false, 'No sidebar forecast at phone width');
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     assert.ok(overflow <= 0, `Scrolls sideways by ${overflow}px`);
     await page.close();
   });
 
-  await t.test('12. On wide screens a band starts folded, opens on request, and every band stays open after', async () => {
+  await t.test('12. Wide screens show each band whole; a phone folds it to one line until it is opened', async () => {
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     const page = await context.newPage();
     await route(page);
-    await page.goto(`${BASE_URL}/expenses`);
-    const band = page.locator('.forecast-band');
-    assert.ok(squash(await band.locator('.band-summary').innerText()).includes('3 decisions on spending'));
-    assert.equal(await band.locator('.guide').isVisible(), false, 'Folded by default, so the list comes first');
-    await band.getByRole('button', { name: 'Show details' }).click();
-    assert.equal(await band.locator('.guide').isVisible(), true);
+    for (const [path, content] of [['/packages', '.outlook-facts dt'], ['/bookings', '.pace']]) {
+      await page.goto(`${BASE_URL}${path}`);
+      const band = page.locator('.forecast-band');
+      await band.locator(content).first().waitFor();
+      assert.equal(await band.getByRole('button', { name: /Show details|Hide details/ }).count(), 0, `${path}: nothing to open`);
+      assert.equal(await band.locator('.band-summary').count(), 0, `${path}: no folded line`);
+    }
 
-    await page.goto(`${BASE_URL}/bookings`);
-    const bookingsBand = page.locator('.forecast-band');
-    await bookingsBand.getByRole('button', { name: 'Hide details' }).waitFor();
-    await bookingsBand.getByRole('button', { name: 'Hide details' }).click();
-    assert.ok(await bookingsBand.getByRole('button', { name: 'Show details' }).isVisible());
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`${BASE_URL}/packages`);
+    const band = page.locator('.forecast-band');
+    const summary = band.locator('.band-summary');
+    await summary.waitFor();
+    assert.ok(squash(await summary.innerText()).startsWith('Peak January 2027, about 105 passengers'), await summary.innerText());
+    assert.equal(await band.locator('.outlook').isVisible(), false, 'Folded on a phone, so the list comes first');
+    await band.getByRole('button', { name: 'Show details' }).click();
+    assert.equal(await band.locator('.outlook').isVisible(), true);
     await context.close();
   });
 
-  await t.test('13. The demo view is picked on Home, stays marked on every page, and ends with Actual', async () => {
-    const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  await t.test('14. On wide screens the sidebar folds to its icons, names each on hover, and stays folded', async () => {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     const page = await context.newPage();
     await route(page);
-    const season = async () => (await context.cookies()).find((c) => c.name === 'prophetops-demo')?.value ?? null;
+    await page.goto(`${BASE_URL}/expenses`);
+    await page.locator('.forecast-pulse').waitFor();
+    const sidebar = page.locator('#app-sidebar');
+    const width = async () => Math.round((await sidebar.boundingBox()).width);
+    const mainWidth = async () => Math.round((await page.locator('#main-content').boundingBox()).width);
+    assert.equal(await width(), 232);
+    const before = await mainWidth();
 
-    await page.goto(`${BASE_URL}/home`);
-    await page.getByRole('button', { name: 'Good months' }).click();
-    await page.locator('.demo-banner').waitFor();
-    assert.equal(await season(), 'good', 'The server is told which season to answer with');
-    assert.equal(await page.getByRole('group', { name: 'Demo view' }).count(), 1, 'One switch at a time');
+    const fold = page.getByRole('button', { name: 'Collapse sidebar' });
+    assert.equal(await fold.getAttribute('aria-expanded'), 'true');
+    await fold.click();
+    const unfold = page.getByRole('button', { name: 'Expand sidebar' });
+    assert.equal(await unfold.getAttribute('aria-expanded'), 'false');
+    await page.waitForFunction(() => document.querySelector('#app-sidebar').getBoundingClientRect().width === 68);
+    assert.ok((await mainWidth()) > before, 'The page gets the room the sidebar gave up');
 
-    await page.goto(`${BASE_URL}/bookings`);
-    assert.ok(squash(await page.locator('.demo-banner').innerText()).includes('Demo view: good months.'));
-    await page.getByRole('button', { name: 'Slow months' }).click();
-    await page.locator('.demo-banner', { hasText: 'slow months' }).waitFor();
+    // The words go, the names stay: every link and button still says what it is.
+    const bookings = page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Bookings' });
+    assert.ok(await bookings.isVisible());
+    const labelWidths = await page.locator('.sidebar .nav-label').evaluateAll((labels) => labels.map((l) => l.getBoundingClientRect().width));
+    assert.ok(labelWidths.length > 0 && labelWidths.every((w) => w <= 1), `Labels still show: ${labelWidths}`);
+    assert.ok(await page.locator('.sidebar').getByRole('button', { name: 'Log out' }).isVisible());
+    assert.ok(squash(await page.locator('.forecast-pulse').innerText()).includes('₱1.3M'), 'This month’s figure stays in view');
 
-    await page.getByRole('button', { name: 'Actual' }).click();
-    await page.locator('.demo-banner').waitFor({ state: 'detached' });
-    assert.equal(await season(), null);
+    await bookings.hover();
+    const tip = page.locator('.rail-tip');
+    await tip.waitFor();
+    assert.equal(squash(await tip.innerText()), 'Bookings');
+    await page.locator('.sidebar-search').focus();
+    await tip.filter({ hasText: 'Search' }).waitFor();
+    await page.mouse.move(700, 500);
+    await page.locator('#main-content').focus();
+    await tip.waitFor({ state: 'detached' });
+
+    // Kept for the next visit on this device, and never in the way of the tab bar on narrow screens.
+    await page.reload();
+    await page.locator('.forecast-pulse').waitFor();
+    assert.equal(await width(), 68);
+    await page.setViewportSize({ width: 800, height: 900 });
+    await page.waitForFunction(() => !document.querySelector('.app-shell.sidebar-collapsed'));
+    assert.ok(await page.locator('.tab-bar').isVisible());
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.getByRole('button', { name: 'Expand sidebar' }).click();
+    await page.waitForFunction(() => document.querySelector('#app-sidebar').getBoundingClientRect().width === 232);
+    assert.ok(await page.locator('.sidebar .nav-label', { hasText: 'Bookings' }).isVisible());
     await context.close();
   });
 });

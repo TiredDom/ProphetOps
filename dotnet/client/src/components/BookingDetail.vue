@@ -1,27 +1,12 @@
 <template>
-  <Drawer :open="open && booking !== null" :title="booking ? `Booking ${booking.id}` : 'Booking'" @close="emit('close')">
+  <Drawer
+    :open="open && booking !== null"
+    :title="booking ? `Booking ${booking.id}` : 'Booking'"
+    :heading="booking?.client"
+    :subtitle="subtitle"
+    @close="emit('close')"
+  >
     <div v-if="booking" class="record-detail">
-      <header class="detail-head">
-        <p class="detail-name">{{ booking.client }}</p>
-        <p class="detail-sub">
-          {{ booking.package }}<template v-if="booking.destination"> · {{ booking.destination }}</template>
-        </p>
-        <p class="detail-figure">
-          <strong :class="{ struck: !isCounted(booking) }">{{ peso(booking.grossRevenue) }}</strong>
-          <span>{{ booking.y }} {{ booking.y === 1 ? 'passenger' : 'passengers' }}</span>
-        </p>
-        <dl class="detail-states">
-          <div>
-            <dt>Payment</dt>
-            <dd><span class="record-badge" :class="badge(booking.paymentStatus)">{{ stateLabel(booking.paymentStatus) }}</span></dd>
-          </div>
-          <div>
-            <dt>Booking</dt>
-            <dd><span class="record-badge" :class="badge(booking.bookingStatus)">{{ stateLabel(booking.bookingStatus) }}</span></dd>
-          </div>
-        </dl>
-      </header>
-
       <div v-if="booking.voided" class="detail-voided" role="note">
         <UiIcon name="void" class="detail-voided-icon" />
         <div>
@@ -47,9 +32,28 @@
         </div>
       </div>
 
-      <BookingSteps v-else :status="booking.bookingStatus" />
+      <div class="detail-summary">
+        <dl class="detail-cells">
+          <div class="detail-cell">
+            <dt>Revenue</dt>
+            <dd class="detail-cell-value">
+              <span :class="{ struck: !isCounted(booking) }">{{ peso(booking.grossRevenue) }}</span>
+            </dd>
+            <dd class="detail-cell-note">{{ count(booking.y) }} {{ booking.y === 1 ? 'passenger' : 'passengers' }}</dd>
+          </div>
+          <div class="detail-cell">
+            <dt>Payment</dt>
+            <dd class="detail-cell-value is-state">
+              <span class="record-badge" :class="badge(booking.paymentStatus)">{{ stateLabel(booking.paymentStatus) }}</span>
+            </dd>
+          </div>
+        </dl>
+        <div v-if="!booking.voided && !booking.closed" class="detail-band">
+          <BookingSteps :status="booking.bookingStatus" />
+        </div>
+      </div>
 
-      <div v-if="isCounted(booking)" class="detail-quick" role="group" aria-label="Quick updates">
+      <div v-if="isCounted(booking) && (canMarkPaid || next || canChangePlans)" class="detail-actions" role="group" aria-label="Quick updates">
         <button
           v-if="canMarkPaid"
           class="secondary-button compact-button"
@@ -71,17 +75,9 @@
           <UiIcon name="check" />
           {{ busy === 'advance' ? 'Saving…' : next.label }}
         </button>
-        <template v-if="booking.bookingStatus !== 'Completed'">
-          <button class="secondary-button compact-button" type="button" :disabled="busy !== '' || asking !== ''" @click="asking = 'rebook'">
-            <UiIcon name="calendar" />
-            Rebook
-          </button>
-          <button class="secondary-button compact-button" type="button" :disabled="busy !== '' || asking !== ''" @click="asking = 'cancel'">
-            <UiIcon name="close" />
-            Cancel booking
-          </button>
-        </template>
-        <p v-if="block" id="complete-note" class="detail-note complete-note">
+        <!-- Plans that change are seldom, so rebooking and cancelling share the menu at the row's end. -->
+        <ActionMenu v-if="canChangePlans" compact label="Rebook or cancel" :items="planItems" />
+        <p v-if="block" id="complete-note" class="detail-note">
           {{ blockNote }}
         </p>
       </div>
@@ -182,8 +178,9 @@ export type BookingBusy = '' | 'paid' | 'advance' | 'close' | 'reopen' | 'refund
 import { computed, ref, watch } from 'vue';
 import type { Booking, PackageOption } from '../api';
 import { completeBlock, isCounted, nextStep } from '../bookingFlow';
-import { peso, stateLabel } from '../format';
+import { count, peso, stateLabel } from '../format';
 import { formatDate } from '../periods';
+import ActionMenu, { type ActionMenuItem } from './ActionMenu.vue';
 import BookingSteps from './BookingSteps.vue';
 import ChangePlanPanel from './ChangePlanPanel.vue';
 import Drawer from './Drawer.vue';
@@ -224,7 +221,19 @@ const emit = defineEmits<{
 
 const asking = ref<'' | 'cancel' | 'rebook' | 'void'>('');
 
+/** The code, then the trip: the heading is the client's name. */
+const subtitle = computed(() => {
+  const b = props.booking;
+  if (!b) return '';
+  return [b.id, b.package, b.destination].filter(Boolean).join(' · ');
+});
+
 const canMarkPaid = computed(() => props.booking !== null && props.booking.paymentStatus !== 'Paid');
+const canChangePlans = computed(() => props.booking !== null && props.booking.bookingStatus !== 'Completed');
+const planItems = computed<ActionMenuItem[]>(() => [
+  { label: 'Rebook', hint: 'New date or package', icon: 'calendar', run: () => (asking.value = 'rebook') },
+  { label: 'Cancel booking', hint: 'The client is not going', icon: 'close', run: () => (asking.value = 'cancel') },
+]);
 const canRefund = computed(
   () => props.booking?.bookingStatus === 'Cancelled' && ['Paid', 'Partially Paid'].includes(props.booking.paymentStatus),
 );
@@ -250,10 +259,6 @@ function badge(value: string): string {
 </script>
 
 <style scoped>
-.complete-note {
-  flex-basis: 100%;
-}
-
 .detail-closed {
   display: grid;
   gap: 4px;

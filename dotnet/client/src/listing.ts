@@ -24,6 +24,8 @@ export interface ListSection<T, S> {
   label: string | null;
   summary: S | null;
   items: T[];
+  /** Every matching record in the month, including any not shown yet. */
+  all: number;
 }
 
 /**
@@ -52,12 +54,17 @@ export function monthSections<T, S>(
     if (last && last.key === key) {
       last.items.push(item);
     } else {
-      sections.push({ key, label: monthTitle(key), summary: summarize(byMonth.get(key) ?? []), items: [item] });
+      sections.push({ key, label: monthTitle(key), summary: summarize(byMonth.get(key) ?? []), items: [item], all: byMonth.get(key)?.length ?? 1 });
     }
   }
   return sections;
 }
 
 export function singleSection<T, S>(visible: readonly T[]): ListSection<T, S>[] {
-  return visible.length ? [{ key: 'all', label: null, summary: null, items: [...visible] }] : [];
+  return visible.length ? [{ key: 'all', label: null, summary: null, items: [...visible], all: visible.length }] : [];
+}
+
+/** The months present in a date-ordered list, shown or not, for folding them all at once. */
+export function monthKeys<T>(all: readonly T[], dateOf: (item: T) => string): string[] {
+  return Array.from(new Set(all.map((item) => monthKey(dateOf(item)))));
 }

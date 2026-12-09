@@ -1,13 +1,5 @@
 <template>
   <AppShell title="Packages">
-    <template #actions>
-      <ActionMenu v-if="!loading && packages.length === 0" :items="menuItems" />
-      <button v-if="canManagePackages" class="primary-button" type="button" aria-keyshortcuts="N" @click="openForm">
-        <UiIcon name="plus" />
-        Add package
-      </button>
-    </template>
-
     <section class="dss-page">
       <PackageDetail
         :open="detailOpen"
@@ -19,6 +11,9 @@
         :demand="detailPackage ? demandOf(detailPackage) : null"
         :demand-months="outlook?.months ?? []"
         :basis="outlook?.basisPeriod ?? null"
+        :bookings="detailBookings"
+        :bookings-state="bookingsState"
+        @retry-bookings="loadBookings"
         @close="detailOpen = false"
         @edit="editFromDetail"
         @view-photo="detailPackage && openLightbox(detailPackage)"
@@ -144,7 +139,7 @@
             :id="fieldId('availableSlots')"
             label="Open slots"
             :error="errors.availableSlots"
-            hint="Still for sale. A booking moves its passengers from here to sold."
+            hint="Still for sale. A booking takes its passengers from here."
             :note="theirNote('availableSlots')"
             :note-action="theirNote('availableSlots') ? 'Use saved value' : undefined"
             @note-action="useTheirs('availableSlots')"
@@ -186,32 +181,7 @@
             />
           </FormField>
 
-          <FormField
-            :id="fieldId('reservedCount')"
-            label="Reserved slots"
-            :error="errors.reservedCount"
-            hint="Held without a booking, such as an unconfirmed group"
-            :note="theirNote('reservedCount')"
-            :note-action="theirNote('reservedCount') ? 'Use saved value' : undefined"
-            @note-action="useTheirs('reservedCount')"
-            v-slot="f"
-          >
-            <input
-              :id="f.id"
-              v-model.number="form.reservedCount"
-              type="number"
-              min="0"
-              step="1"
-              inputmode="numeric"
-              :aria-invalid="f.invalid ? 'true' : undefined"
-              :aria-describedby="f.describedBy"
-              @blur="touch('reservedCount')"
-            />
-          </FormField>
-
-          <p class="slot-total field-wide" aria-live="polite">
-            {{ count(slotTotal) }} {{ slotTotal === 1 ? 'slot' : 'slots' }} in all
-          </p>
+          <p class="slot-total field-wide" aria-live="polite">{{ slotTotalText }}</p>
 
           <FormField
             :id="fieldId('inclusions')"
@@ -389,15 +359,13 @@
 
       <OutlookStrip
         v-if="!loading && packages.length"
-        :low-count="lowPackages.length"
-        :low-active="filters.stock === 'low'"
         :open-slots="allOpenSlots"
         :short-count="demandReady ? shortPackages.length : null"
+        :short-pending="!outlookSettled"
         :likely-count="likelyCount"
         :short-active="shortOnly"
         :short-by="shortBy"
-        @show-low="filters.stock = 'low'"
-        @show-short="filters.demand = 'short'"
+        @toggle-short="filters.demand = shortOnly ? '' : 'short'"
       />
 
       <div v-if="loading" class="content-panel">
@@ -415,75 +383,116 @@
         message="Add your first travel package to start tracking available slots and sales."
       >
         <template v-if="canManagePackages" #action>
-          <button class="primary-button" type="button" @click="openForm">Add package</button>
+          <button class="primary-button" type="button" aria-keyshortcuts="N" @click="openForm">Add package</button>
+          <button class="secondary-button" type="button" @click="openImport">
+            <UiIcon name="upload" />
+            Import from a file
+          </button>
         </template>
       </EmptyState>
 
-      <section v-else class="content-panel records-panel" aria-label="Packages">
-        <div class="records-tools">
+      <section v-else class="content-panel ledger" aria-label="Packages">
+        <!-- 1. Find: the search, with the order beside it on phones -->
+        <div class="ledger-tools is-search-only">
           <SearchField v-model="filters.q" placeholder="Search name, destination or ID" />
-          <button
-            v-if="demandReady"
-            type="button"
-            class="filter-chip"
-            :aria-pressed="shortOnly"
-            @click="filters.demand = shortOnly ? '' : 'short'"
-          >
-            May run short
-            <span class="chip-count">{{ count(shortPackages.length) }}</span>
-          </button>
-          <label v-if="stacked" class="records-sort">
-            <span class="visually-hidden">Sort packages</span>
-            <select v-model="filters.sort">
-              <option v-for="option in sortOptions" :key="option.key" :value="option.key">{{ option.label }}</option>
-            </select>
-          </label>
-          <ActionMenu compact label="List options" :items="menuItems" />
+          <!-- Phones have no column headings to sort by, so the order is a small picker beside the search. -->
+          <span v-if="stacked" class="ledger-tools-end">
+            <label class="records-sort ledger-sort" :title="`Order: ${sortLabel}`">
+              <span class="visually-hidden">Sort packages</span>
+              <UiIcon name="sort" />
+              <select v-model="filters.sort">
+                <option v-for="option in sortOptions" :key="option.key" :value="option.key">{{ option.label }}</option>
+              </select>
+            </label>
+          </span>
+          <ListActions :items="menuItems" :add-label="canManagePackages ? 'Add package' : ''" @add="openForm" />
         </div>
 
-        <SlotLevelBar
-          :packages="packages"
-          :alerts="alerts"
-          :active="shownStatuses"
-          @pick="pickStatus"
-        />
+        <!-- 2. What the packages on show still have to sell and, for those who see the forecast, how many
+             may run short. Each figure follows the search and the other's filter; the level cards are the
+             slots filter. In each tile the action comes last, so a screen reader says the figure first. -->
+        <div class="ledger-summary">
+          <div class="ledger-stats is-thirds" aria-live="polite">
+            <div class="ledger-stat" :class="showDemandTile ? 'is-wide' : 'is-full'">
+              <span class="ledger-stat-label">Open slots</span>
+              <strong class="ledger-stat-figure">{{ count(openSlots) }}</strong>
+              <span class="ledger-stat-note ledger-stat-parts">
+                <span>{{ countLabel(filtered.length) }}</span><span class="ledger-stat-sep">·</span><span>{{ count(soldSlots) }} sold</span>
+              </span>
+              <span class="ledger-stat-action">
+                <button v-if="isFiltered" class="ledger-chip" type="button" @click="clearFilters">
+                  <UiIcon name="close" />Clear filters
+                </button>
+              </span>
+            </div>
+            <div v-if="showDemandTile" class="ledger-stat" :class="{ 'is-active': shortOnly }">
+              <span class="ledger-stat-label">May run short</span>
+              <strong v-if="demandReady" class="ledger-stat-figure">
+                {{ count(shortInView.length) }} <span class="ledger-stat-unit">{{ shortInView.length === 1 ? 'package' : 'packages' }}</span>
+              </strong>
+              <strong v-else class="ledger-stat-figure is-waiting" aria-hidden="true">–</strong>
+              <span v-if="demandReady" class="ledger-stat-note ledger-stat-parts">
+                <template v-if="likelyInView.length">
+                  <span class="record-badge status-risk">{{ count(likelyInView.length) }} likely</span><span class="ledger-stat-sep">·</span><span>by {{ shortBy }}</span>
+                </template>
+                <span v-else>By {{ shortBy }}</span>
+              </span>
+              <span v-else class="ledger-stat-note">Checking the forecast…</span>
+              <span class="ledger-stat-action">
+                <button v-if="shortOnly" class="ledger-chip" type="button" @click="filters.demand = ''">
+                  <UiIcon name="close" />Show all
+                </button>
+                <button
+                  v-else-if="demandReady && shortInView.length"
+                  class="ledger-chip is-accent"
+                  type="button"
+                  @click="filters.demand = 'short'"
+                >
+                  <UiIcon name="forecast" />Show {{ shortInView.length === 1 ? 'it' : 'them' }}
+                </button>
+              </span>
+            </div>
+          </div>
 
-        <p class="records-summary" aria-live="polite">
-          <span class="summary-figure"><strong>{{ count(filtered.length) }}</strong> {{ filtered.length === 1 ? 'package' : 'packages' }}</span>
-          <span class="summary-figure"><strong>{{ count(openSlots) }}</strong> open slots</span>
-          <span class="summary-figure"><strong>{{ count(soldSlots) }}</strong> sold</span>
-          <span v-if="scopeText" class="summary-scope">{{ scopeText }}</span>
-          <button v-if="isFiltered" class="table-link" type="button" @click="clearFilters">Clear filters</button>
-        </p>
+          <SlotLevelBar
+            :packages="levelPool"
+            :alerts="alerts"
+            :active="shownStatuses"
+            @pick="pickStatus"
+          />
+        </div>
 
+        <!-- 3. The packages: one line each on phones, the table on wider screens. -->
         <template v-if="filtered.length > 0">
-          <ul v-if="stacked" class="record-list">
-            <li v-for="p in visiblePackages" :key="p.id">
-              <button class="record-item" type="button" @click="openDetail(p)">
-                <span class="record-item-top">
-                  <span class="record-item-title">{{ p.packageName }}</span>
-                  <span class="record-item-figure">{{ peso(p.basePrice) }}</span>
-                </span>
-                <span class="record-item-sub">{{ placeLabel(p) }}</span>
-                <span class="slot-line">
-                  <span class="slot-meter" aria-hidden="true">
-                    <span class="slot-sold" :style="{ width: share(p, p.soldCount) }"></span>
-                    <span class="slot-reserved" :style="{ width: share(p, p.reservedCount) }"></span>
+          <div v-if="stacked" class="ledger-list">
+            <ul class="record-list">
+              <li v-for="p in visiblePackages" :key="p.id">
+                <button class="record-item" type="button" @click="openDetail(p)">
+                  <span class="record-item-top">
+                    <span class="record-item-title">{{ p.packageName }}</span>
+                    <span class="record-item-figure">{{ peso(p.basePrice) }}</span>
                   </span>
-                </span>
-                <span class="record-item-meta">
-                  <span>
-                    <span class="slots-left" :class="tone(p)">{{ slotsLeft(p) }}</span>
-                    · {{ count(p.soldCount) }} sold · {{ p.id }}
+                  <span class="record-item-sub">{{ placeLabel(p) }}</span>
+                  <span class="slot-line">
+                    <span class="slot-meter" aria-hidden="true">
+                      <span class="slot-sold" :style="{ width: share(p, p.soldCount) }"></span>
+                      <span class="slot-reserved" :style="{ width: share(p, p.reservedCount) }"></span>
+                    </span>
                   </span>
-                  <span class="record-badge" :class="badge(p.status)">{{ stateLabel(p.status) }}</span>
-                </span>
-                <span v-if="shortFlag(p)" class="demand-flag">
-                  <UiIcon name="forecast" />{{ shortFlag(p) }}
-                </span>
-              </button>
-            </li>
-          </ul>
+                  <span class="record-item-meta">
+                    <span>
+                      <span class="slots-left" :class="tone(p)">{{ slotsLeft(p) }}</span>
+                      · {{ count(p.soldCount) }} sold · {{ p.id }}
+                    </span>
+                    <span class="record-badge" :class="badge(p.status)">{{ stateLabel(p.status) }}</span>
+                  </span>
+                  <span v-if="shortFlag(p)" class="demand-flag">
+                    <UiIcon name="forecast" />{{ shortFlag(p) }}
+                  </span>
+                </button>
+              </li>
+            </ul>
+          </div>
 
           <div v-else class="dss-table-frame">
             <table class="dss-table records-table packages-table">
@@ -555,7 +564,9 @@
         <div v-else class="records-empty">
           <strong>No packages match</strong>
           <span>{{ emptyMessage }}</span>
-          <button class="table-link" type="button" @click="clearFilters">Show all packages</button>
+          <span class="records-empty-actions">
+            <button class="ledger-chip" type="button" @click="clearFilters"><UiIcon name="close" />Clear filters</button>
+          </span>
         </div>
       </section>
 
@@ -577,7 +588,8 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import AppShell from '../components/AppShell.vue';
-import ActionMenu, { type ActionMenuItem } from '../components/ActionMenu.vue';
+import type { ActionMenuItem } from '../components/ActionMenu.vue';
+import ListActions from '../components/ListActions.vue';
 import Drawer from '../components/Drawer.vue';
 import Skeleton from '../components/Skeleton.vue';
 import EmptyState from '../components/EmptyState.vue';
@@ -604,6 +616,7 @@ import { canAccess, canManage, canSeeForecast } from '../nav';
 import {
   api,
   ApiError,
+  type Booking,
   type PackageDemand,
   type PackageImportPreview,
   type PackageOutlook,
@@ -712,8 +725,6 @@ function pickStatus(status: string) {
 
 const stacked = useMediaQuery('(max-width: 860px)');
 
-const lowPackages = computed(() => packages.value.filter((p) => p.status === 'Low' || p.status === 'Critical'));
-
 const alerts = ref<SlotAlerts | null>(null);
 const showAlerts = ref(false);
 
@@ -779,6 +790,11 @@ const shortPackages = computed(() => packages.value.filter(mayRunShort));
 const likelyCount = computed(() => shortPackages.value.filter((p) => demandOf(p)?.status === 'likely-short').length);
 const shortOnly = computed(() => filters.demand === 'short' && demandReady.value);
 
+// The forecast tile holds its place while the first answer is on its way, so the figures do not
+// move when it comes. It leaves only if there is no forecast to show.
+const outlookSettled = ref(false);
+const showDemandTile = computed(() => canSeeForecast(auth.user?.role) && (!outlookSettled.value || demandReady.value));
+
 async function loadOutlook() {
   if (!canSeeForecast(auth.user?.role)) return;
   const request = ++outlookRequest;
@@ -788,20 +804,34 @@ async function loadOutlook() {
   } catch {
     // The demand view is extra: the packages work without it.
     if (request === outlookRequest) outlook.value = null;
+  } finally {
+    if (request === outlookRequest) outlookSettled.value = true;
   }
 }
 
-const filtered = computed(() => {
+/** The search alone: every figure and card starts from it. */
+const searched = computed(() => {
   const q = filters.q.trim().toLowerCase();
-  let pool = stockLabel.value ? packages.value.filter((p) => shownStatuses.value.includes(p.status)) : packages.value;
-  if (shortOnly.value) pool = pool.filter(mayRunShort);
-  if (!q) return pool;
-  return pool.filter((p) =>
+  if (!q) return packages.value;
+  return packages.value.filter((p) =>
     p.packageName.toLowerCase().includes(q) ||
     p.id.toLowerCase().includes(q) ||
     (p.destination ?? '').toLowerCase().includes(q)
   );
 });
+
+function inLevel(p: PackageRow): boolean {
+  return !stockLabel.value || shownStatuses.value.includes(p.status);
+}
+
+// Each count leaves out its own filter: the level cards count what the search and the forecast filter
+// leave, so every card keeps its number while one is picked, and the forecast tile counts what the
+// search and the level leave.
+const levelPool = computed(() => (shortOnly.value ? searched.value.filter(mayRunShort) : searched.value));
+const shortInView = computed(() => searched.value.filter((p) => inLevel(p) && mayRunShort(p)));
+const likelyInView = computed(() => shortInView.value.filter((p) => demandOf(p)?.status === 'likely-short'));
+
+const filtered = computed(() => levelPool.value.filter(inLevel));
 
 const sorted = computed(() => {
   const { field, direction } = sortParts(filters.sort);
@@ -824,14 +854,11 @@ const anyPhotos = computed(() => visiblePackages.value.some((p) => p.imageUrl));
 
 const isFiltered = computed(() => filters.q.trim() !== '' || stockLabel.value !== '' || shortOnly.value);
 
-const scopeText = computed(() => {
-  const parts: string[] = [];
-  if (stockLabel.value) parts.push(stockLabel.value);
-  if (shortOnly.value) parts.push('May run short');
-  const term = filters.q.trim();
-  if (term) parts.push(`matching “${term}”`);
-  return parts.join(' · ');
-});
+function countLabel(n: number): string {
+  return `${count(n)} ${n === 1 ? 'package' : 'packages'}`;
+}
+
+const sortLabel = computed(() => sortOptions.find((option) => option.key === filters.sort)?.label ?? 'Name A to Z');
 
 const emptyMessage = computed(() => {
   const q = filters.q.trim();
@@ -871,7 +898,7 @@ function slotsLeft(p: PackageRow): string {
 
 function slotDetail(p: PackageRow): string {
   const parts = [`of ${count(capacity(p))}`];
-  if (p.reservedCount > 0) parts.push(`${count(p.reservedCount)} reserved`);
+  if (p.reservedCount > 0) parts.push(`${count(p.reservedCount)} on hold`);
   return parts.join(' · ');
 }
 
@@ -892,6 +919,36 @@ function badge(value: string): string {
 // ----- The package panel -----
 
 const detailOpen = ref(false);
+
+// Who booked: every booking is loaded once, the first time a package panel opens, then shared by each
+// package opened after. A booking-related change on another page means a fresh load of this page anyway.
+const allBookings = ref<Booking[]>([]);
+const bookingsState = ref<'loading' | 'ready' | 'error'>('loading');
+let bookingsStarted = false;
+const detailBookings = computed(() => allBookings.value.filter((b) => b.packageId === detailCode.value));
+
+async function loadBookings() {
+  bookingsState.value = 'loading';
+  try {
+    allBookings.value = (await api.bookings()).bookings;
+    bookingsState.value = 'ready';
+  } catch {
+    bookingsState.value = 'error';
+  }
+}
+
+watch(detailOpen, (isOpen) => {
+  if (isOpen && !bookingsStarted) {
+    bookingsStarted = true;
+    void loadBookings();
+  }
+  // The open panel keeps its own address, so Back from a booking or client link returns to it.
+  const wanted = isOpen ? detailCode.value ?? undefined : undefined;
+  const current = typeof route.query.open === 'string' ? route.query.open : undefined;
+  if (wanted !== current && (isOpen || current !== undefined)) {
+    void router.replace({ query: { ...route.query, open: wanted } });
+  }
+});
 const detailCode = ref<string | null>(null);
 const detailPackage = computed(() => packages.value.find((p) => p.id === detailCode.value) ?? null);
 // Set when the form was opened from a package's panel, so closing the form goes back to it.
@@ -931,14 +988,13 @@ const FIELD_LABELS = {
   basePrice: 'Price per passenger',
   availableSlots: 'Open slots',
   soldCount: 'Sold slots',
-  reservedCount: 'Reserved slots',
   inclusions: 'Inclusions',
 } as const;
 type PackageField = keyof typeof FIELD_LABELS;
 
 const MERGE_KEYS = [
   'packageName', 'destination', 'duration', 'basePrice', 'inclusions',
-  'availableSlots', 'soldCount', 'reservedCount',
+  'availableSlots', 'soldCount',
 ] as const;
 
 const fileInput = ref<HTMLInputElement | null>(null);
@@ -979,7 +1035,6 @@ const {
   basePrice: () => (Number.isFinite(form.basePrice) && form.basePrice >= 0 ? '' : 'Enter a price of zero or more.'),
   availableSlots: () => wholeNumber(form.availableSlots, 'the open slots'),
   soldCount: () => wholeNumber(form.soldCount, 'the sold slots'),
-  reservedCount: () => wholeNumber(form.reservedCount, 'the reserved slots'),
 });
 
 watch(form, recheck);
@@ -994,12 +1049,22 @@ const editingPackage = computed(
 
 const destinationNames = computed(() => suggestions(packages.value.map((p) => p.destination)));
 
+/** Seats on hold belong to bookings not confirmed yet, so the form counts them in the total but does not edit them. */
+const heldSeats = computed(() => editingPackage.value?.reservedCount ?? 0);
+
 const slotTotal = computed(() =>
-  [form.availableSlots, form.soldCount, form.reservedCount].reduce<number>(
+  [form.availableSlots, form.soldCount, heldSeats.value].reduce<number>(
     (sum, value) => sum + (typeof value === 'number' && Number.isFinite(value) ? value : 0),
     0,
   ),
 );
+
+const slotTotalText = computed(() => {
+  const total = `${count(slotTotal.value)} ${slotTotal.value === 1 ? 'slot' : 'slots'} in all`;
+  return heldSeats.value > 0
+    ? `${total}, ${count(heldSeats.value)} of them on hold for bookings not confirmed yet`
+    : total;
+});
 
 /** A second package with the same name is allowed, but it is usually a slip. */
 const sameNameNote = computed(() => {
@@ -1038,7 +1103,6 @@ function packageToInput(p: PackageRow): PackageInput {
     inclusions: p.inclusions ?? '',
     availableSlots: p.availableSlots,
     soldCount: p.soldCount,
-    reservedCount: p.reservedCount,
     revision: p.revision,
   };
 }
@@ -1161,7 +1225,6 @@ function blank(): PackageInput {
     inclusions: '',
     availableSlots: 0,
     soldCount: 0,
-    reservedCount: 0,
     revision: null,
   };
 }
@@ -1238,7 +1301,6 @@ function describeValue(key: PackageField, value: unknown): string {
       return peso(Number(value));
     case 'availableSlots':
     case 'soldCount':
-    case 'reservedCount':
       return count(Number(value));
     default:
       return value ? `“${String(value)}”` : 'blank';
@@ -1449,8 +1511,7 @@ function samePackage(saved: PackageRow, submitted: PackageInput): boolean {
     && saved.basePrice === submitted.basePrice
     && (saved.inclusions ?? '') === (submitted.inclusions ?? '')
     && saved.availableSlots === submitted.availableSlots
-    && saved.soldCount === submitted.soldCount
-    && saved.reservedCount === submitted.reservedCount;
+    && saved.soldCount === submitted.soldCount;
 }
 
 function applyCreatedPackageRecovery(payload: PackageInput): boolean {
@@ -1516,8 +1577,11 @@ function openFromAddress() {
   const code = typeof route.query.open === 'string' ? route.query.open : '';
   if (!code) return;
   const p = packages.value.find((item) => item.id.toLowerCase() === code.toLowerCase());
-  if (p) openDetail(p);
-  void router.replace({ query: { ...route.query, open: undefined } });
+  if (!p) {
+    void router.replace({ query: { ...route.query, open: undefined } });
+    return;
+  }
+  if (!(detailOpen.value && detailCode.value === p.id)) openDetail(p);
 }
 
 onMounted(async () => {
@@ -1581,7 +1645,7 @@ watch(() => route.query.open, (value) => {
   color: var(--color-text-primary);
 }
 
-/* How full each package is: sold in navy, reserved in amber, what is left stays open. */
+/* How full each package is: sold in navy, on hold in amber, what is left in grey. */
 .slots-cell {
   min-width: 200px;
 }

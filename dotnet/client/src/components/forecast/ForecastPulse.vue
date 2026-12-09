@@ -1,11 +1,13 @@
 <template>
-  <RouterLink v-if="visible && step" to="/home" class="forecast-pulse" :aria-label="label">
+  <RouterLink v-if="visible && step" to="/home" class="forecast-pulse" :aria-label="label" :data-tip="tip">
     <span class="pulse-head">
       <UiIcon name="forecast" :stroke-width="2" class="pulse-icon" />
-      Forecast
+      <span class="pulse-name">Forecast</span>
     </span>
     <span class="pulse-month">{{ isCurrent ? 'This month' : step.monthLabel }}</span>
     <span class="pulse-value">{{ formatConcisePeso(step.value) }}</span>
+    <!-- The folded sidebar keeps only the figure, rounded to fit. -->
+    <span class="pulse-rail" aria-hidden="true">{{ pesoCompact(step.value) }}</span>
     <span class="pulse-range">likely {{ formatConcisePeso(step.lower) }} to {{ formatConcisePeso(step.upper) }}</span>
     <span v-if="peak && peak.step !== step.step" class="pulse-peak">
       Peak {{ peak.monthLabel }} · {{ formatConcisePeso(peak.value) }}
@@ -18,6 +20,7 @@ import { computed, onMounted } from 'vue';
 import { useBusinessDate } from '../../composables/useBusinessDate';
 import { useForecast } from '../../composables/useForecast';
 import { formatConcisePeso } from '../../forecastChart';
+import { pesoCompact } from '../../format';
 import { peakStep, stepForMonth, usableSteps } from '../../forecastFacts';
 import UiIcon from '../UiIcon.vue';
 
@@ -38,6 +41,10 @@ const label = computed(() => {
   return `Forecast for ${month}: ${formatConcisePeso(step.value.value)}, likely ${formatConcisePeso(step.value.lower)} `
     + `to ${formatConcisePeso(step.value.upper)}. Open the forecast.`;
 });
+
+// Beside the folded sidebar's icon.
+const tip = computed(() =>
+  step.value ? `Forecast, ${isCurrent.value ? 'this month' : step.value.monthLabel}: ${formatConcisePeso(step.value.value)}` : 'Forecast');
 
 onMounted(() => {
   if (!allowed.value) return;
@@ -109,6 +116,42 @@ onMounted(() => {
 .pulse-peak {
   margin-top: 4px;
   color: var(--color-model-on-shell);
+}
+
+.pulse-rail {
+  display: none;
+}
+
+/* The folded sidebar: the forecast mark and this month's figure, centred under the icons. */
+.sidebar-collapsed .forecast-pulse {
+  justify-items: center;
+  gap: 2px;
+  padding: 9px 0 8px;
+}
+
+.sidebar-collapsed .pulse-head {
+  margin: 0;
+}
+
+.sidebar-collapsed .pulse-name,
+.sidebar-collapsed .pulse-month,
+.sidebar-collapsed .pulse-value,
+.sidebar-collapsed .pulse-range,
+.sidebar-collapsed .pulse-peak {
+  display: none;
+}
+
+.sidebar-collapsed .pulse-icon {
+  font-size: 18px;
+}
+
+.sidebar-collapsed .pulse-rail {
+  display: block;
+  color: var(--color-on-shell);
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  font-variant-numeric: lining-nums tabular-nums;
 }
 
 /* At tablet and phone widths the sidebar is the account sheet; the forecast lives on Home. */

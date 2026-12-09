@@ -104,7 +104,7 @@ public class InventoryController : ControllerBase
         if (errors.Count > 0) return BadRequest(errors);
 
         var before = (package.PackageName, package.Destination, package.Duration, package.BasePrice,
-            package.Inclusions, package.AvailableSlots, package.SoldCount, package.ReservedCount);
+            package.Inclusions, package.AvailableSlots, package.SoldCount);
         Apply(package, request);
         var changed = AuditLog.Difference(
             ("Name", before.PackageName, package.PackageName),
@@ -113,8 +113,7 @@ public class InventoryController : ControllerBase
             ("Price", before.BasePrice, package.BasePrice),
             ("Inclusions", before.Inclusions, package.Inclusions),
             ("Available", before.AvailableSlots, package.AvailableSlots),
-            ("Sold", before.SoldCount, package.SoldCount),
-            ("Reserved", before.ReservedCount, package.ReservedCount));
+            ("Sold", before.SoldCount, package.SoldCount));
         if (changed is not null)
             AuditLog.Record(_db, User, AuditLog.Updated, "TravelPackage", package.Code, changed);
         _db.SaveChanges();
@@ -229,7 +228,7 @@ public class InventoryController : ControllerBase
         package.Inclusions = request.Inclusions;
         package.AvailableSlots = request.AvailableSlots;
         package.SoldCount = request.SoldCount;
-        package.ReservedCount = request.ReservedCount;
+        // The seats on hold are not typed in: the bookings that are not confirmed yet keep them.
         package.LastUpdatedAt = _clock.Today;
     }
 
@@ -246,7 +245,6 @@ public class InventoryController : ControllerBase
         if (request.AvailableSlots < 0)
             errors["availableSlots"] = "Available slots must be zero or more.";
         if (request.SoldCount < 0) errors["soldCount"] = "Sold count must be zero or more.";
-        if (request.ReservedCount < 0) errors["reservedCount"] = "Reserved count must be zero or more.";
         return errors;
     }
 
@@ -284,7 +282,6 @@ public record PackageRequest(
     string? Inclusions,
     int AvailableSlots,
     int SoldCount,
-    int ReservedCount,
     int? Revision = null);
 
 public record SlotAlertsRequest(int Low, int Critical);

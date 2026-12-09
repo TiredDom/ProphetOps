@@ -33,8 +33,7 @@ public class BookingConcurrencyTests : IDisposable
         AssertRace(results);
         _factory.Read(db =>
         {
-            Assert.Equal(0, db.TravelPackages.Single().AvailableSlots);
-            Assert.Equal(1, db.TravelPackages.Single().SoldCount);
+            Assert.Equal((0, 0, 1), Seats(db.TravelPackages.Single()));
             Assert.Equal(1, db.Bookings.Count());
             Assert.Equal(1, db.AuditEntries.Count(a => a.EntityType == "Booking"));
         });
@@ -53,7 +52,7 @@ public class BookingConcurrencyTests : IDisposable
         _factory.Read(db =>
         {
             Assert.Single(db.Bookings);
-            Assert.Equal(1, db.TravelPackages.Single().SoldCount);
+            Assert.Equal((0, 0, 1), Seats(db.TravelPackages.Single()));
             Assert.Single(db.AuditEntries.Where(a => a.EntityType == "Booking"));
         });
     }
@@ -73,8 +72,7 @@ public class BookingConcurrencyTests : IDisposable
         {
             var booking = db.Bookings.Single();
             var package = db.TravelPackages.Single();
-            Assert.Equal(booking.IsVoided ? 1 : 0, package.AvailableSlots);
-            Assert.Equal(booking.IsVoided ? 0 : 1, package.SoldCount);
+            Assert.Equal(booking.IsVoided ? (1, 0, 0) : (0, 0, 1), Seats(package));
             Assert.Equal(2, db.AuditEntries.Count(a => a.EntityType == "Booking"));
         });
     }
@@ -94,8 +92,7 @@ public class BookingConcurrencyTests : IDisposable
         _factory.Read(db =>
         {
             Assert.Equal(1, db.Bookings.Count(b => b.VoidedAt == null));
-            Assert.Equal(0, db.TravelPackages.Single().AvailableSlots);
-            Assert.Equal(1, db.TravelPackages.Single().SoldCount);
+            Assert.Equal((0, 0, 1), Seats(db.TravelPackages.Single()));
             Assert.Equal(3, db.AuditEntries.Count(a => a.EntityType == "Booking"));
         });
     }
@@ -110,17 +107,13 @@ public class BookingConcurrencyTests : IDisposable
             first.PutAsJsonAsync("/api/inventory/ONE", new
             {
                 id = "ONE", packageName = "Renamed", destination = "Cebu", basePrice = 10,
-                availableSlots = 1, soldCount = 0, reservedCount = 0, status = "Normal", revision = 1,
+                availableSlots = 1, soldCount = 0, status = "Normal", revision = 1,
             }),
             second.PostAsJsonAsync("/api/bookings", Booking("STOCK")));
         Assert.True(results[1].IsSuccessStatusCode);
         Assert.Contains(results[0].StatusCode, new[] { HttpStatusCode.OK, HttpStatusCode.Conflict });
         Assert.Equal(2, _factory.Gate.DistinctConnections);
-        _factory.Read(db =>
-        {
-            Assert.Equal(0, db.TravelPackages.Single().AvailableSlots);
-            Assert.Equal(1, db.TravelPackages.Single().SoldCount);
-        });
+        _factory.Read(db => Assert.Equal((0, 0, 1), Seats(db.TravelPackages.Single())));
     }
 
     [Fact]
@@ -156,8 +149,7 @@ public class BookingConcurrencyTests : IDisposable
         _factory.Read(db =>
         {
             Assert.True(db.Bookings.Single().IsVoided);
-            Assert.Equal(1, db.TravelPackages.Single().AvailableSlots);
-            Assert.Equal(0, db.TravelPackages.Single().SoldCount);
+            Assert.Equal((1, 0, 0), Seats(db.TravelPackages.Single()));
         });
     }
 
@@ -206,6 +198,9 @@ public class BookingConcurrencyTests : IDisposable
         Assert.Equal(1, results.Count(r => r.IsSuccessStatusCode));
         Assert.Equal(1, results.Count(r => r.StatusCode == HttpStatusCode.Conflict));
     }
+
+    /// A package's seats as (open, sold, on hold). The bookings here are Pending, so their seats are on hold.
+    private static (int Open, int Sold, int OnHold) Seats(TravelPackage p) => (p.AvailableSlots, p.SoldCount, p.ReservedCount);
 
     private static object Booking(string code, int? revision = 1, int passengers = 1, string client = "Client",
         string? packageId = "ONE") => new

@@ -32,7 +32,9 @@ public static class ReportBuilder
         IReadOnlyList<Line> RevenueByDestination,
         IReadOnlyList<Line> ExpensesByCategory,
         IReadOnlyList<Line> BookingsByStatus,
-        IReadOnlyList<Line> BookingsByPayment);
+        IReadOnlyList<Line> BookingsByPayment,
+        DateOnly? FirstRecord,
+        DateOnly? LastRecord);
 
     private const int MaxMonths = 240;
 
@@ -78,6 +80,12 @@ public static class ReportBuilder
             previous = TotalsFor(bookings, expenses, previousFrom, previousTo);
         }
 
+        // The first and last days anything counted was recorded, whatever the period, so the page
+        // can keep its dates to days with records without first asking for every record.
+        var recordDates = bookings.Select(b => b.BookingDate).Concat(expenses.Select(e => e.ExpenseDate)).ToList();
+        DateOnly? firstRecord = recordDates.Count > 0 ? recordDates.Min() : null;
+        DateOnly? lastRecord = recordDates.Count > 0 ? recordDates.Max() : null;
+
         return new Report(
             from,
             to,
@@ -99,7 +107,9 @@ public static class ReportBuilder
                 .OrderByDescending(l => l.Value).ThenBy(l => l.Label).ToList(),
             periodBookings.GroupBy(b => b.PaymentStatus)
                 .Select(g => new Line(g.Key, g.Sum(b => (long)b.GrossRevenue), g.Count()))
-                .OrderByDescending(l => l.Count).ThenBy(l => l.Label).ToList());
+                .OrderByDescending(l => l.Count).ThenBy(l => l.Label).ToList(),
+            firstRecord,
+            lastRecord);
     }
 
     private static Totals TotalsFor(

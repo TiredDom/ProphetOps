@@ -34,7 +34,7 @@ public class RuntimeUpgradeMigrationTests : IDisposable
         Assert.Equal(1, CountRows(copiedPath, "TravelPackages"));
         Assert.Equal(1, CountRows(copiedPath, "Bookings"));
 
-        Assert.EndsWith("AddSlotAlerts", db.Database.GetAppliedMigrations().Last());
+        Assert.EndsWith("HoldSeatsForUnconfirmedBookings", db.Database.GetAppliedMigrations().Last());
         Assert.Equal(0, CountRows(copiedPath, "ObjectCleanupEntries"));
         Assert.Equal(0, CountRows(copiedPath, "DataProtectionKeys"));
         var user = Assert.Single(db.Users);
@@ -42,9 +42,12 @@ public class RuntimeUpgradeMigrationTests : IDisposable
         Assert.Equal(1, user.SessionVersion);
         Assert.NotEqual(Guid.Empty, user.SecurityStamp);
 
+        // The package had 5 open, 3 sold and 1 typed-in hold, and one Reserved booking of 3. The 3 are
+        // on hold now, the typed-in hold settles into sold, and the open seats stay as they were.
         var package = Assert.Single(db.TravelPackages);
         Assert.Equal("COPY-MIG", package.Code);
-        Assert.Equal(1, package.Revision);
+        Assert.Equal((5, 1, 3), (package.AvailableSlots, package.SoldCount, package.ReservedCount));
+        Assert.Equal(2, package.Revision);
 
         var booking = Assert.Single(db.Bookings);
         Assert.Equal("COPY-BKG", booking.Code);

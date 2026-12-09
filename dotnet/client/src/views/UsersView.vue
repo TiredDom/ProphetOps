@@ -1,12 +1,5 @@
 <template>
   <AppShell title="Team &amp; access">
-    <template #actions>
-      <button class="primary-button" type="button" aria-keyshortcuts="N" @click="openCreate">
-        <UiIcon name="plus" />
-        Add account
-      </button>
-    </template>
-
     <section class="dss-page">
       <PersonDetail
         :open="detailOpen"
@@ -165,13 +158,14 @@
         message="Add your first team member so they can sign in and start working."
       >
         <template #action>
-          <button class="primary-button" type="button" @click="openCreate">Add account</button>
+          <button class="primary-button" type="button" aria-keyshortcuts="N" @click="openCreate">Add account</button>
         </template>
       </EmptyState>
 
       <section v-else class="content-panel records-panel" aria-label="Team accounts">
         <div class="records-tools">
           <SearchField v-model="query" placeholder="Search name, email or access level" />
+          <ListActions add-label="Add account" @add="openCreate" />
         </div>
 
         <p class="records-summary">
@@ -226,6 +220,7 @@ import AppShell from '../components/AppShell.vue';
 import Drawer from '../components/Drawer.vue';
 import Skeleton from '../components/Skeleton.vue';
 import EmptyState from '../components/EmptyState.vue';
+import ListActions from '../components/ListActions.vue';
 import SearchField from '../components/SearchField.vue';
 import FormField from '../components/FormField.vue';
 import FormProblems from '../components/FormProblems.vue';
@@ -648,11 +643,10 @@ watch(() => route.query.open, (value) => {
 .access-group {
   display: grid;
   gap: 4px;
-  padding-top: 8px;
 }
 
 .access-group + .access-group {
-  margin-top: 8px;
+  margin-top: 4px;
 }
 
 .access-group-head {

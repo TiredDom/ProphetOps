@@ -1,21 +1,12 @@
 <template>
-  <Drawer :open="open && expense !== null" :title="expense ? `Expense ${expense.id}` : 'Expense'" @close="emit('close')">
+  <Drawer
+    :open="open && expense !== null"
+    :title="expense ? `Expense ${expense.id}` : 'Expense'"
+    :heading="expense?.category"
+    :subtitle="subtitle"
+    @close="emit('close')"
+  >
     <div v-if="expense" class="record-detail">
-      <header class="detail-head">
-        <p class="detail-name">{{ expense.category }}</p>
-        <p v-if="expense.relatedPackage" class="detail-sub">{{ expense.relatedPackage }}</p>
-        <p class="detail-figure">
-          <strong :class="{ struck: expense.voided }">{{ peso(expense.amount) }}</strong>
-          <span>{{ formatDate(expense.date) }}</span>
-        </p>
-        <dl class="detail-states">
-          <div>
-            <dt>Payment</dt>
-            <dd><span class="record-badge" :class="badge(expense.paymentStatus)">{{ stateLabel(expense.paymentStatus) }}</span></dd>
-          </div>
-        </dl>
-      </header>
-
       <div v-if="expense.voided" class="detail-voided" role="note">
         <UiIcon name="void" class="detail-voided-icon" />
         <div>
@@ -25,7 +16,25 @@
         </div>
       </div>
 
-      <div v-else-if="canMarkPaid" class="detail-quick" role="group" aria-label="Quick updates">
+      <div class="detail-summary">
+        <dl class="detail-cells">
+          <div class="detail-cell">
+            <dt>Amount</dt>
+            <dd class="detail-cell-value">
+              <span :class="{ struck: expense.voided }">{{ peso(expense.amount) }}</span>
+            </dd>
+            <dd class="detail-cell-note">{{ formatDate(expense.date) }}</dd>
+          </div>
+          <div class="detail-cell">
+            <dt>Payment</dt>
+            <dd class="detail-cell-value is-state">
+              <span class="record-badge" :class="badge(expense.paymentStatus)">{{ stateLabel(expense.paymentStatus) }}</span>
+            </dd>
+          </div>
+        </dl>
+      </div>
+
+      <div v-if="canMarkPaid && !expense.voided" class="detail-actions" role="group" aria-label="Quick updates">
         <button class="secondary-button compact-button" type="button" :disabled="busy !== ''" @click="emit('mark-paid')">
           <UiIcon name="wallet" />
           {{ busy === 'paid' ? 'Saving…' : 'Mark as paid' }}
@@ -45,24 +54,8 @@
         @confirm="(reason) => emit('void', reason)"
       />
 
-      <dl class="detail-list">
+      <dl v-if="expense.notes" class="detail-list">
         <div>
-          <dt>Expense ID</dt>
-          <dd>{{ expense.id }}</dd>
-        </div>
-        <div>
-          <dt>Date</dt>
-          <dd>{{ formatDate(expense.date) }}</dd>
-        </div>
-        <div>
-          <dt>Category</dt>
-          <dd>{{ expense.category }}</dd>
-        </div>
-        <div>
-          <dt>Related to</dt>
-          <dd>{{ expense.relatedPackage || 'Not linked to a package' }}</dd>
-        </div>
-        <div v-if="expense.notes">
           <dt>Notes</dt>
           <dd>{{ expense.notes }}</dd>
         </div>
@@ -130,6 +123,13 @@ const emit = defineEmits<{
 }>();
 
 const askVoid = ref(false);
+
+/** The code, then the package it was spent on: the heading is its category. */
+const subtitle = computed(() => {
+  const e = props.expense;
+  if (!e) return '';
+  return e.relatedPackage ? `${e.id} · ${e.relatedPackage}` : e.id;
+});
 
 const canMarkPaid = computed(() => props.expense !== null && props.expense.paymentStatus !== 'Paid');
 

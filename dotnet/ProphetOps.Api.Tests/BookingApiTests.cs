@@ -110,7 +110,7 @@ public class BookingApiTests : IDisposable
     }
 
     [Fact]
-    public async Task Creating_a_booking_decrements_the_linked_package_slots()
+    public async Task Creating_a_booking_holds_its_seats_on_the_linked_package()
     {
         var client = await LoginAs("owner@prophetops.local", "owner123");
 
@@ -119,6 +119,7 @@ public class BookingApiTests : IDisposable
             .First(p => p.GetProperty("id").GetString() == "PKG-101");
         var slotsBefore = pkgBefore.GetProperty("availableSlots").GetInt32();
         var soldBefore = pkgBefore.GetProperty("soldCount").GetInt32();
+        var heldBefore = pkgBefore.GetProperty("reservedCount").GetInt32();
 
         var create = await client.PostAsJsonAsync("/api/bookings", new
         {
@@ -143,7 +144,9 @@ public class BookingApiTests : IDisposable
         var pkgAfter = after.GetProperty("packages").EnumerateArray()
             .First(p => p.GetProperty("id").GetString() == "PKG-101");
         Assert.Equal(slotsBefore - 4, pkgAfter.GetProperty("availableSlots").GetInt32());
-        Assert.Equal(soldBefore + 4, pkgAfter.GetProperty("soldCount").GetInt32());
+        // The booking is Pending, so its seats are on hold: sold only once it is confirmed.
+        Assert.Equal(heldBefore + 4, pkgAfter.GetProperty("reservedCount").GetInt32());
+        Assert.Equal(soldBefore, pkgAfter.GetProperty("soldCount").GetInt32());
     }
 
     private static async Task<JsonElement> Package(HttpClient client, string code)
@@ -187,6 +190,7 @@ public class BookingApiTests : IDisposable
         var before = await Package(client, "PKG-102");
         var slots = before.GetProperty("availableSlots").GetInt32();
         var sold = before.GetProperty("soldCount").GetInt32();
+        var held = before.GetProperty("reservedCount").GetInt32();
 
         (await client.PostAsJsonAsync("/api/bookings", BookingPayload("BKG-EDIT1", "PKG-102", 4))).EnsureSuccessStatusCode();
         var edit = await client.PutAsJsonAsync("/api/bookings/BKG-EDIT1", BookingPayload("BKG-EDIT1", "PKG-102", 6, 1));
@@ -194,7 +198,8 @@ public class BookingApiTests : IDisposable
 
         var after = await Package(client, "PKG-102");
         Assert.Equal(slots - 6, after.GetProperty("availableSlots").GetInt32());
-        Assert.Equal(sold + 6, after.GetProperty("soldCount").GetInt32());
+        Assert.Equal(held + 6, after.GetProperty("reservedCount").GetInt32());
+        Assert.Equal(sold, after.GetProperty("soldCount").GetInt32());
     }
 
     [Fact]

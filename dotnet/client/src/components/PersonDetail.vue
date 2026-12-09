@@ -1,31 +1,31 @@
 <template>
-  <Drawer :open="open && user !== null" :title="user ? user.name : 'Account'" @close="emit('close')">
-    <div v-if="user" class="record-detail">
-      <header class="person-head">
-        <span class="person-avatar-large" :class="{ suspended: user.status !== 'Active' }" aria-hidden="true">{{ initials }}</span>
-        <div class="detail-head">
-          <p class="detail-name">
-            {{ user.name }}
-            <span v-if="isSelf" class="person-you">You</span>
-          </p>
-          <p class="detail-sub">{{ user.email }}</p>
-          <dl class="detail-states">
-            <div>
-              <dt>Access</dt>
-              <dd class="person-role">{{ user.role }}</dd>
-            </div>
-            <div>
-              <dt>Status</dt>
-              <dd><span class="record-badge" :class="badge(user.status)">{{ stateLabel(user.status) }}</span></dd>
-            </div>
-          </dl>
-        </div>
-      </header>
+  <Drawer :open="open && user !== null" :title="user ? user.name : 'Account'" :subtitle="user?.email" @close="emit('close')">
+    <template v-if="user" #lead>
+      <span class="person-avatar-large" :class="{ suspended: user.status !== 'Active' }" aria-hidden="true">{{ initials }}</span>
+    </template>
+    <template v-if="user" #heading>
+      {{ user.name }}<span v-if="isSelf" class="person-you">You</span>
+    </template>
 
-      <p v-if="access" class="detail-note">{{ access }}</p>
+    <div v-if="user" class="record-detail">
+      <div class="detail-summary">
+        <dl class="detail-cells">
+          <div class="detail-cell">
+            <dt>Access</dt>
+            <dd class="detail-cell-value is-state">{{ user.role }}</dd>
+          </div>
+          <div class="detail-cell">
+            <dt>Status</dt>
+            <dd class="detail-cell-value is-state">
+              <span class="record-badge" :class="badge(user.status)">{{ stateLabel(user.status) }}</span>
+            </dd>
+          </div>
+        </dl>
+        <p v-if="access" class="detail-band detail-band-text">{{ access }}</p>
+      </div>
 
       <p v-if="lockedReason" class="detail-note person-locked">{{ lockedReason }}</p>
-      <div v-else class="detail-quick" role="group" aria-label="Quick updates">
+      <div v-else class="detail-actions" role="group" aria-label="Quick updates">
         <button
           v-if="user.status === 'Active'"
           class="danger-outline-button compact-button"
@@ -63,14 +63,6 @@
       <p v-if="actionError" class="drawer-form-error" role="alert">{{ actionError }}</p>
 
       <dl class="detail-list">
-        <div>
-          <dt>Email</dt>
-          <dd>{{ user.email }}</dd>
-        </div>
-        <div>
-          <dt>Access level</dt>
-          <dd>{{ user.role }}</dd>
-        </div>
         <div>
           <dt>Last sign-in</dt>
           <dd>{{ lastSignIn }}</dd>
@@ -148,22 +140,16 @@ function badge(value: string): string {
 </script>
 
 <style scoped>
-.person-head {
-  display: flex;
-  align-items: flex-start;
-  gap: 16px;
-}
-
 .person-avatar-large {
   display: grid;
   place-items: center;
   flex: none;
-  width: 52px;
-  height: 52px;
+  width: 44px;
+  height: 44px;
   border-radius: 50%;
   background: var(--color-shell);
   color: var(--color-on-shell);
-  font-size: var(--text-md);
+  font-size: var(--text-base);
   font-weight: 600;
 }
 
@@ -174,24 +160,18 @@ function badge(value: string): string {
 
 .person-you {
   display: inline-block;
-  margin-left: 6px;
+  margin-left: 8px;
   padding: 0 7px;
   border-radius: var(--radius-pill);
   background: var(--tone-primary-surface);
   color: var(--tone-primary-ink);
   font-size: var(--text-xs);
   font-weight: 600;
+  line-height: 20px;
   vertical-align: 3px;
 }
 
-.person-role {
-  margin: 0;
-  color: var(--color-text-primary);
-  font-size: var(--text-sm);
-  font-weight: 600;
-}
-
 .person-locked {
-  margin-top: -8px;
+  margin-top: -4px;
 }
 </style>

@@ -113,6 +113,37 @@ public class ReportsPeriodTests
     }
 
     [Theory]
+    [InlineData("from=2026-04-01&to=2026-04-30")]
+    [InlineData("from=2026-10-06&to=2026-10-06")]
+    [InlineData("")]
+    public async Task Every_report_says_which_days_have_records_whatever_its_period(string query)
+    {
+        using var factory = new ClockFactory(Now);
+        using var client = await Fixture(factory);
+
+        var data = await client.GetFromJsonAsync<JsonElement>("/api/reports?" + query);
+
+        // The earliest counted record is a booking, the latest one ahead of today; voided ones are left out.
+        var records = data.GetProperty("records");
+        Assert.Equal("2025-01-05", records.GetProperty("first").GetString());
+        Assert.Equal("2026-10-20", records.GetProperty("last").GetString());
+    }
+
+    [Fact]
+    public async Task A_range_of_days_compares_with_as_many_days_just_before_it()
+    {
+        using var factory = new ClockFactory(Now);
+        using var client = await Fixture(factory);
+
+        var data = await client.GetFromJsonAsync<JsonElement>("/api/reports?from=2026-10-12&to=2026-10-12");
+
+        Assert.Equal(300, data.GetProperty("revenue").GetInt64());
+        var previous = data.GetProperty("previous");
+        Assert.Equal("2026-10-11", previous.GetProperty("from").GetString());
+        Assert.Equal("2026-10-11", previous.GetProperty("to").GetString());
+    }
+
+    [Theory]
     [InlineData("from=2026-13-01")]
     [InlineData("to=yesterday")]
     [InlineData("from=2026-05-01&to=2026-04-01")]

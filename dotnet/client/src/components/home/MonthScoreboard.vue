@@ -140,6 +140,11 @@ const metrics = computed(() => {
 </script>
 
 <style scoped>
+/* It sits in a column beside the activity, so it follows its own width rather than the screen's. */
+.month-panel {
+  container: month / inline-size;
+}
+
 .month-head {
   display: flex;
   flex-wrap: wrap;
@@ -316,9 +321,9 @@ const metrics = computed(() => {
   font-size: 15px;
 }
 
-/* Phones: one row per figure, the change under its name and the figure on the right. The
-   change already says how it compares, so the bars stay for wider screens. */
-@media (max-width: 760px) {
+/* Narrow: one row per figure, the change under its name and the figure on the right. The
+   change already says how it compares, so the bars stay for wider panels. */
+@container month (max-width: 639px) {
   .month-head {
     margin-bottom: 6px;
   }
@@ -370,10 +375,13 @@ const metrics = computed(() => {
   .month-footnote {
     margin-top: 12px;
   }
+}
 
-  .month-empty {
-    flex-direction: column;
-    gap: 12px;
+/* A narrow panel keeps to the words and the two buttons, side by side. */
+@container month (max-width: 439px) {
+  .month-empty-mark,
+  .month-empty-actions .ui-icon {
+    display: none;
   }
 }
 </style>

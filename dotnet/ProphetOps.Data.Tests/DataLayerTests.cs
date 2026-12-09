@@ -47,6 +47,23 @@ public class DataLayerTests : IDisposable
         Assert.True(months >= 24, $"Seeded bookings span only {months} months.");
     }
 
+    /// A package's seats on hold are the passengers of its bookings that are not confirmed yet, so the
+    /// demonstration data has to start that way too.
+    [Fact]
+    public void Seeded_seats_on_hold_are_the_passengers_of_unconfirmed_bookings()
+    {
+        var held = _db.Bookings
+            .Where(b => b.VoidedAt == null && b.ClosedAt == null && b.TravelPackageId != null
+                && (b.BookingStatus == BookingFlow.Pending || b.BookingStatus == BookingFlow.Reserved))
+            .GroupBy(b => b.TravelPackageId!.Value)
+            .Select(g => new { Id = g.Key, Passengers = g.Sum(b => b.PassengerCount) })
+            .ToDictionary(x => x.Id, x => x.Passengers);
+
+        foreach (var package in _db.TravelPackages)
+            Assert.True(held.GetValueOrDefault(package.Id) == package.ReservedCount,
+                $"{package.Code} has {package.ReservedCount} on hold, but its unconfirmed bookings hold {held.GetValueOrDefault(package.Id)}.");
+    }
+
     [Fact]
     public void Booking_links_to_its_package_through_the_only_foreign_key()
     {

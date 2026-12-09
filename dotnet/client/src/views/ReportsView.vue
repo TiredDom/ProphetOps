@@ -1,34 +1,61 @@
 <template>
   <AppShell title="Reports">
-    <template #actions>
-      <button class="secondary-button" type="button" :disabled="!data" @click="printReport">
-        <UiIcon name="printer" />
-        Print
-      </button>
-      <a class="secondary-button" :href="exportHref" title="Download the month-by-month figures for this period as a CSV file">
-        <UiIcon name="download" />
-        Export CSV
-      </a>
-    </template>
-
     <section class="dss-page report-page">
       <p class="print-heading">
         ProphetOps<template v-if="businessName"> · {{ businessName }}</template> · Report for {{ periodLabel }}
       </p>
 
-      <div class="content-panel report-period">
-        <PeriodSelect
-          v-model:period="periodKey"
-          v-model:from="filters.from"
-          v-model:to="filters.to"
-          :today="today"
-        />
-        <p v-if="data" class="report-period-text" aria-live="polite">
-          <strong>{{ periodLabel }}</strong>
-          <template v-if="previousLabel">, compared with <strong>{{ previousLabel }}</strong></template>
-          <template v-else-if="data.totalsScope === 'lifetime'"> · every recorded month</template>
-        </p>
-      </div>
+      <!-- The headline: the period in words, the controls, and the five figures the rest of the page explains -->
+      <section ref="band" class="report-band" aria-label="Headline figures">
+        <div class="band-head">
+          <span class="band-mark" aria-hidden="true"><UiIcon name="table" /></span>
+          <div class="band-heading">
+            <p class="band-kicker">Report for</p>
+            <p class="report-period-text" aria-live="polite">
+              <strong>{{ periodLabel }}</strong>
+              <template v-if="data && previousLabel">, compared with {{ previousRelation }}<strong>{{ previousLabel }}</strong></template>
+              <template v-else-if="data && data.totalsScope === 'lifetime'"> · every recorded month</template>
+            </p>
+          </div>
+          <div class="band-controls">
+            <PeriodSelect
+              v-model:period="periodKey"
+              v-model:from="filters.from"
+              v-model:to="filters.to"
+              :today="today"
+              :earliest="knownRange.earliest"
+              :latest="knownRange.latest"
+              custom-dates-only
+            />
+            <!-- What can be done with the report on show: print it, or take its figures away as a file. -->
+            <span class="band-actions">
+              <button class="secondary-button" type="button" :disabled="!data" @click="printReport">
+                <UiIcon name="printer" />
+                Print
+              </button>
+              <a class="secondary-button" :href="exportHref" title="Download the month-by-month figures for this period as a CSV file">
+                <UiIcon name="download" />
+                Export CSV
+              </a>
+            </span>
+          </div>
+        </div>
+
+        <ul v-if="data" class="band-tiles" aria-label="Headline figures">
+          <li v-for="tile in tiles" :key="tile.key" class="band-tile" :class="[`tile-${tile.key}`, { 'is-loss': tile.loss }]">
+            <span class="tile-label">{{ tile.label }}</span>
+            <strong class="tile-value">
+              <span class="figure-full">{{ tile.current }}</span><span class="figure-short">{{ tile.short }}</span>
+            </strong>
+            <span v-if="tile.note" class="tile-change" :class="`mood-${tile.mood}`">
+              <UiIcon v-if="tile.icon" :name="tile.icon" class="tile-change-icon" />
+              <span>{{ tile.note }}</span>
+              <span v-if="tile.from" class="tile-from">from {{ tile.from }}</span>
+            </span>
+          </li>
+        </ul>
+        <p v-else-if="loading" class="band-wait">Getting the figures…</p>
+      </section>
 
       <div v-if="loading" class="content-panel">
         <Skeleton :rows="8" />
@@ -51,7 +78,10 @@
 
           <!-- The period in a few plain sentences, before the table that holds the figures -->
           <ul v-if="findings.length" class="report-findings" aria-label="In short">
-            <li v-for="(finding, index) in findings" :key="index"><template v-for="(part, partIndex) in finding" :key="partIndex"><strong v-if="part.strong" :class="part.tone">{{ part.text }}</strong><template v-else>{{ part.text }}</template></template></li>
+            <li v-for="(finding, index) in findings" :key="index" :class="finding.tone">
+              <span class="finding-mark" aria-hidden="true"><UiIcon :name="finding.icon" /></span>
+              <span class="finding-text"><template v-for="(part, partIndex) in finding.parts" :key="partIndex"><strong v-if="part.strong" :class="part.tone">{{ part.text }}</strong><template v-else>{{ part.text }}</template></template></span>
+            </li>
           </ul>
 
           <div class="table-scroll">
@@ -109,9 +139,12 @@
             </span>
           </div>
 
+          <p v-if="data.monthly.length > 1" class="month-hint">Select a month in the chart or the table to see only that month.</p>
+
           <div v-if="data.monthly.length" ref="chartBox" class="month-chart-box">
             <svg
               class="month-chart"
+              :class="{ 'is-pickable': data.monthly.length > 1 }"
               :viewBox="`0 0 ${chartWidth} ${chartHeight}`"
               role="img"
               :aria-label="chartLabel"
@@ -119,6 +152,7 @@
               @pointerdown="pointAt"
               @pointermove="pointAt"
               @pointerleave="leaveChart"
+              @click="pickMonth"
               @focus="focusChart"
               @blur="active = null"
               @keydown="stepMonth"
@@ -167,7 +201,9 @@
               </thead>
               <tbody>
                 <tr v-for="m in data.monthly" :key="m.month">
-                  <th scope="row">{{ m.label }}</th>
+                  <th scope="row">
+                    <button type="button" class="month-link" :title="`Show only ${longMonth(m.month)}`" @click="showMonth(m.month)">{{ m.label }}</button>
+                  </th>
                   <td class="num count-col">{{ count(m.bookings) }}</td>
                   <td class="num count-col">{{ count(m.passengers) }}</td>
                   <td class="num">
@@ -271,7 +307,7 @@ import { useQueryState } from '../composables/useQueryState';
 import { openHelp } from '../composables/useHelp';
 import { api, describeError, type ReportLine, type ReportsData } from '../api';
 import { count, peso, pesoCompact, stateLabel } from '../format';
-import { describeRange, isIsoDate, isPeriodKey, resolvePeriod, type PeriodKey } from '../periods';
+import { dayBefore, dayCount, describeRange, isIsoDate, isPeriodKey, resolvePeriod, wholeMonths, type PeriodKey } from '../periods';
 
 const data = ref<ReportsData | null>(null);
 const loading = ref(true);
@@ -322,6 +358,28 @@ const previousLabel = computed(() => {
   return p ? shortRange(p.from, p.to) : '';
 });
 
+/**
+ * How many days a range of one's own is compared with, when they are the days just before it; 0 for
+ * months and years, whose names already say what they are set against.
+ */
+function daysJustBefore(d: ReportsData): number {
+  const p = d.previous;
+  const { from, to } = d.period;
+  if (!p?.from || !p.to || !from || !to) return 0;
+  if (wholeMonths({ from, to }) > 0 || p.to !== dayBefore(from)) return 0;
+  return dayCount({ from: p.from, to: p.to });
+}
+
+function daysBeforeWords(days: number): string {
+  return days === 1 ? 'the day before' : `the ${count(days)} days before`;
+}
+
+/** "the day before, " ahead of the earlier dates: "compared with the day before, Dec 5, 2026". */
+const previousRelation = computed(() => {
+  const days = data.value ? daysJustBefore(data.value) : 0;
+  return days ? `${daysBeforeWords(days)}, ` : '';
+});
+
 interface Change {
   text: string;
   tone: string;
@@ -352,6 +410,90 @@ const statement = computed(() => {
   ];
 });
 
+// ----- Headline band: the five figures, each against the earlier period -----
+
+interface Tile {
+  key: string;
+  label: string;
+  current: string;
+  short: string;
+  loss: boolean;
+  note: string;
+  icon: UiIconName | null;
+  /** 'good' and 'bad' colour the note; costs going up is bad. */
+  mood: 'good' | 'bad' | 'flat';
+  from: string;
+}
+
+const tiles = computed<Tile[]>(() => {
+  const d = data.value;
+  if (!d) return [];
+  const p = d.previous;
+  const money = (n: number) => pesoCompact(n);
+  const defs = [
+    { key: 'revenue', label: 'Revenue', cur: d.revenue, prev: p?.revenue ?? 0, isMoney: true, worseWhenUp: false },
+    { key: 'costs', label: 'Costs', cur: d.costs, prev: p?.costs ?? 0, isMoney: true, worseWhenUp: true },
+    { key: 'left', label: 'Left after costs', cur: d.profit, prev: p?.profit ?? 0, isMoney: true, worseWhenUp: false },
+    { key: 'bookings', label: 'Bookings', cur: d.counts.bookings, prev: p?.bookings ?? 0, isMoney: false, worseWhenUp: false },
+    { key: 'passengers', label: 'Passengers', cur: d.counts.passengers, prev: p?.passengers ?? 0, isMoney: false, worseWhenUp: false },
+  ];
+  return defs.map((def) => {
+    const shown = (n: number) => (def.isMoney ? peso(n) : count(n));
+    const c = p ? change(def.cur, def.prev) : null;
+    const rose = c?.tone === 'up';
+    const mood = !c || c.tone === 'flat' ? 'flat' : rose === def.worseWhenUp ? 'bad' : 'good';
+    return {
+      key: def.key,
+      label: def.label,
+      current: shown(def.cur),
+      short: def.isMoney ? money(def.cur) : count(def.cur),
+      loss: def.key === 'left' && def.cur < 0,
+      note: c ? c.text : '',
+      icon: c?.icon ?? null,
+      mood,
+      from: c && c.tone !== 'flat' ? (def.isMoney ? money(def.prev) : count(def.prev)) : '',
+    };
+  });
+});
+
+// The first and last months the records cover, so the dates stay where there is something to report.
+// Every report says which days its records span; a report of every record also says it in its months.
+const knownMonths = ref<{ first: string; last: string } | null>(null);
+
+watch(data, (d) => {
+  if (d?.records?.first && d.records.last) {
+    knownMonths.value = { first: d.records.first.slice(0, 7), last: d.records.last.slice(0, 7) };
+    return;
+  }
+  if (d?.totalsScope !== 'lifetime' || !d.monthly.length) return;
+  knownMonths.value = { first: d.monthly[0].month, last: d.monthly[d.monthly.length - 1].month };
+});
+
+const knownRange = computed(() => {
+  const known = knownMonths.value;
+  if (!known) return { earliest: '', latest: '' };
+  return { earliest: monthFirstDay(known.first), latest: monthLastDay(known.last) };
+});
+
+function monthFirstDay(month: string): string {
+  return `${month}-01`;
+}
+
+function monthLastDay(month: string): string {
+  const [year, number] = month.split('-').map(Number);
+  return `${month}-${String(new Date(Date.UTC(year, number, 0)).getUTCDate()).padStart(2, '0')}`;
+}
+
+const band = ref<HTMLElement | null>(null);
+
+/** Switch the whole report to one month, the way a custom range is set from the period controls. */
+function showMonth(month: string) {
+  filters.period = 'custom';
+  filters.from = monthFirstDay(month);
+  filters.to = monthLastDay(month);
+  band.value?.scrollIntoView({ block: 'start' });
+}
+
 // ----- In short: the period in a few plain sentences -----
 
 interface Part {
@@ -380,6 +522,8 @@ function monthsBefore(date: string, months: number): string {
 function earlierPeriod(d: ReportsData): string {
   const p = d.previous;
   if (!p?.from || !p.to) return 'the earlier period';
+  const days = daysJustBefore(d);
+  if (days) return daysBeforeWords(days);
   const { from, to, through } = d.period;
   if (from && through && through !== to) {
     if (p.from === monthsBefore(from, 12) && p.to === monthsBefore(through, 12)) return 'the same days last year';
@@ -408,24 +552,33 @@ function plural(n: number, word: string): string {
   return `${count(n)} ${word}${n === 1 ? '' : 's'}`;
 }
 
+interface Finding {
+  icon: UiIconName;
+  /** 'good', 'bad' or '' - tints the marker beside the sentence. */
+  tone: string;
+  parts: Part[];
+}
+
 /** Up to four sentences: revenue, what was left after costs, the best month, and the leading package. */
-const findings = computed<Part[][]>(() => {
+const findings = computed<Finding[]>(() => {
   const d = data.value;
   if (!d) return [];
-  if (!d.revenue && !d.costs && !d.counts.bookings) return [[{ text: 'No bookings or expenses were recorded in this period.' }]];
+  if (!d.revenue && !d.costs && !d.counts.bookings) {
+    return [{ icon: 'alert', tone: '', parts: [{ text: 'No bookings or expenses were recorded in this period.' }] }];
+  }
 
   const p = d.previous;
   const than = earlierPeriod(d);
-  const lines: Part[][] = [];
+  const lines: Finding[] = [];
 
   if (d.revenue > 0) {
     const line: Part[] = [{ text: 'Revenue came to ' }, { text: peso(d.revenue), strong: true }];
     if (!p) line.push({ text: ` from ${plural(d.counts.bookings, 'booking')}.` });
     else if (p.revenue > 0) line.push({ text: ', ' }, ...against(d.revenue, p.revenue, than));
     else line.push({ text: '; the earlier period had none.' });
-    lines.push(line);
+    lines.push({ icon: 'wallet', tone: '', parts: line });
   } else {
-    lines.push([{ text: 'No booking revenue was recorded in this period.' }]);
+    lines.push({ icon: 'wallet', tone: '', parts: [{ text: 'No booking revenue was recorded in this period.' }] });
   }
 
   const kept: Part[] = d.profit < 0
@@ -441,18 +594,22 @@ const findings = computed<Part[][]>(() => {
     else if (losses.length <= 3) kept.push({ text: ' ' }, { text: listOf(losses.map((m) => longMonth(m.month))), strong: true }, { text: ` ended with costs above revenue.` });
     else kept.push({ text: ` ${losses.length} months ended with costs above revenue; the table below shows which.` });
   }
-  if (d.revenue > 0 || d.costs > 0) lines.push(kept);
+  if (d.revenue > 0 || d.costs > 0) lines.push({ icon: d.profit < 0 ? 'alert' : 'check', tone: d.profit < 0 ? 'bad' : 'good', parts: kept });
 
   if (d.monthly.length > 1 && d.revenue > 0) {
     const best = d.monthly.reduce((a, b) => (b.revenue > a.revenue ? b : a));
-    lines.push([{ text: 'Revenue was highest in ' }, { text: longMonth(best.month), strong: true }, { text: `, at ${peso(best.revenue)}.` }]);
+    lines.push({ icon: 'calendar', tone: '', parts: [{ text: 'Revenue was highest in ' }, { text: longMonth(best.month), strong: true }, { text: `, at ${peso(best.revenue)}.` }] });
   }
 
   const top = d.revenueByPackage[0];
   if (top && d.revenue > 0) {
-    lines.push(d.revenueByPackage.length === 1
-      ? [{ text: 'All revenue came from ' }, { text: top.label, strong: true }, { text: '.' }]
-      : [{ text: top.label, strong: true }, { text: ` brought in the most revenue: ${peso(top.value)}, ${share(top.value, d.revenue)} of the total.` }]);
+    lines.push({
+      icon: 'ticket',
+      tone: '',
+      parts: d.revenueByPackage.length === 1
+        ? [{ text: 'All revenue came from ' }, { text: top.label, strong: true }, { text: '.' }]
+        : [{ text: top.label, strong: true }, { text: ` brought in the most revenue: ${peso(top.value)}, ${share(top.value, d.revenue)} of the total.` }],
+    });
   }
   return lines;
 });
@@ -578,6 +735,18 @@ function pointAt(event: PointerEvent) {
   active.value = Math.max(0, Math.min(months - 1, Math.floor((x - plotLeft) / band)));
 }
 
+/** A click with a mouse opens the month under it; a finger only reads it, and Enter opens the one being read. */
+function pickMonth(event: MouseEvent) {
+  if ((event as PointerEvent).pointerType !== 'mouse' || bars.value.length < 2) return;
+  const box = (event.currentTarget as SVGSVGElement).getBoundingClientRect();
+  if (!box.width) return;
+  const x = ((event.clientX - box.left) / box.width) * chartWidth.value;
+  const band = (plotRight.value - plotLeft) / bars.value.length;
+  const index = Math.floor((x - plotLeft) / band);
+  const month = data.value?.monthly[index]?.month;
+  if (month) showMonth(month);
+}
+
 function leaveChart(event: PointerEvent) {
   // A lifted finger also "leaves"; a tapped month stays open until a tap somewhere else.
   if (event.pointerType === 'mouse') active.value = null;
@@ -592,6 +761,7 @@ function stepMonth(event: KeyboardEvent) {
   const current = active.value ?? 0;
   const moves: Record<string, number> = { ArrowRight: current + 1, ArrowLeft: current - 1, Home: 0, End: last };
   if (event.key === 'Escape') active.value = null;
+  else if ((event.key === 'Enter' || event.key === ' ') && bars.value.length > 1 && data.value?.monthly[current]) showMonth(data.value.monthly[current].month);
   else if (event.key in moves) active.value = Math.max(0, Math.min(last, moves[event.key]));
   else return;
   event.preventDefault();
@@ -695,19 +865,34 @@ const breakdownPanels = computed(() => {
 
 // ----- Loading, print -----
 
+// Only the newest request's answer is shown, and the same dates are not asked for twice at once
+// (opening the page learns today and sets the period in the same moment).
+let newest = 0;
+let newestDates = '';
+let waiting = false;
+
 async function load() {
+  if (!today.value) await loadToday();
+  const r = range.value;
+  const dates = `${r?.from ?? ''}|${r?.to ?? ''}`;
+  if (waiting && dates === newestDates) return;
+  const id = ++newest;
+  newestDates = dates;
+  waiting = true;
   loading.value = data.value === null;
   error.value = '';
   try {
-    if (!today.value) await loadToday();
-    const r = range.value;
-    data.value = await api.reports(r?.from ?? '', r?.to ?? '');
+    const result = await api.reports(r?.from ?? '', r?.to ?? '');
+    if (id === newest) data.value = result;
   } catch (err: unknown) {
-    error.value = describeError(err, 'Check the connection, then try again.');
+    if (id === newest) error.value = describeError(err, 'Check the connection, then try again.');
   } finally {
-    loading.value = false;
-    await nextTick();
-    attachChart();
+    if (id === newest) {
+      waiting = false;
+      loading.value = false;
+      await nextTick();
+      attachChart();
+    }
   }
 }
 
@@ -715,64 +900,270 @@ function printReport() {
   window.print();
 }
 
-watch(() => [range.value?.from, range.value?.to], () => void load());
+watch(() => `${range.value?.from ?? ''}|${range.value?.to ?? ''}`, () => void load());
 
 onMounted(load);
 </script>
 
 <style scoped>
-.report-period {
+/* The picker's "From" and "To" are grey on white pages; on the navy band they need to be light to read. */
+.report-band :deep(.period-date) {
+  color: rgba(255, 255, 255, 0.82);
+}
+
+/* The date boxes show only for a custom range, as on Expenses. A named period's days are already in
+   the heading beside the picker ("Report for December 2026"), so the picker's own line of dates
+   would only say it twice. */
+.report-band :deep(.period-caption) {
+  display: none;
+}
+
+/* Headline band: the same navy as the forecast pages, with the period and the five figures. */
+.report-band {
+  container: report-band / inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 18px 24px 20px;
+  border-radius: var(--radius-lg);
+  background: var(--color-shell);
+  color: var(--color-on-shell);
+  scroll-margin-top: 12px;
+}
+
+.band-head {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px 20px;
-  padding-block: 14px;
+  gap: 12px 16px;
+}
+
+.band-mark {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-md);
+  background: var(--tint-model-on-shell);
+  color: var(--color-model-on-shell);
+  font-size: 20px;
+}
+
+.band-heading {
+  display: grid;
+  flex: 1 1 260px;
+  gap: 2px;
+  min-width: 0;
+}
+
+.band-kicker {
+  margin: 0;
+  color: var(--color-on-shell-muted);
+  font-size: var(--text-xs);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
 }
 
 .report-period-text {
-  color: var(--color-text-muted);
+  margin: 0;
+  color: var(--color-on-shell-soft);
   font-size: var(--text-sm);
 }
 
 .report-period-text strong {
-  color: var(--color-text-primary);
+  color: var(--color-on-shell);
+  font-size: var(--text-md);
   font-weight: 600;
 }
 
+.band-controls {
+  display: flex;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  min-width: 0;
+}
+
+.band-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.band-wait {
+  margin: 0;
+  color: var(--color-on-shell-muted);
+  font-size: var(--text-sm);
+}
+
+/* Five across where the band has room for every figure in full. The band's own width decides, not
+   the window's, so an open or folded sidebar never squeezes a figure onto two lines. */
+.band-tiles {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* A narrower band: the three money figures on the first row, the two counts sharing the second, so
+   no row is left with a gap. */
+@container report-band (max-width: 949px) {
+  .band-tiles {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+
+  .band-tile {
+    grid-column: span 2;
+  }
+
+  .band-tile.tile-bookings,
+  .band-tile.tile-passengers {
+    grid-column: span 3;
+  }
+}
+
+/* Phones: two across, with revenue on a row of its own. */
+@container report-band (max-width: 559px) {
+  .band-tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .band-tile,
+  .band-tile.tile-bookings,
+  .band-tile.tile-passengers {
+    grid-column: auto;
+  }
+
+  .band-tile.tile-revenue {
+    grid-column: 1 / -1;
+  }
+}
+
+/* Each tile is a size container, so its figure can step down a little in a narrow tile rather than
+   break inside the number. */
+.band-tile {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--color-shell-muted);
+  border-radius: var(--radius-md);
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.tile-label {
+  color: var(--color-on-shell-soft);
+  font-size: var(--text-sm);
+}
+
+/* A figure is never split across two lines: "₱53,987,400" takes about 6.9 times its type size, so
+   14% of the tile's width keeps it whole down to the narrowest tile. */
+.tile-value {
+  color: var(--color-on-shell);
+  font-size: min(var(--text-xl), 14cqi);
+  font-variant-numeric: lining-nums tabular-nums;
+  font-weight: 650;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.band-tile.is-loss .tile-value {
+  color: var(--color-on-shell-danger);
+}
+
+.tile-change {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 5px;
+  color: var(--color-on-shell-muted);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+
+.tile-change.mood-good {
+  color: var(--color-model-on-shell);
+}
+
+.tile-change.mood-bad {
+  color: var(--color-on-shell-danger);
+}
+
+.tile-change-icon {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+
+.tile-from {
+  color: var(--color-on-shell-muted);
+  font-weight: 400;
+}
+
+.band-tile .figure-short {
+  display: none;
+}
+
+/* In short: the centrepiece of the summary. */
 .report-findings {
   display: grid;
-  gap: 6px;
-  max-width: 72ch;
-  margin: 0 0 20px;
+  gap: 8px;
+  max-width: 80ch;
+  margin: 0 0 22px;
   padding: 0;
   list-style: none;
   color: var(--color-text-secondary);
-  font-size: var(--text-base);
-  line-height: 1.5;
+  font-size: var(--text-md);
+  line-height: 1.6;
   text-wrap: pretty;
 }
 
 .report-findings li {
-  position: relative;
-  padding-left: 18px;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
 }
 
-.report-findings li::before {
-  content: '';
-  position: absolute;
-  top: 0.65em;
-  left: 2px;
-  width: 6px;
-  height: 6px;
+.finding-mark {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
   border-radius: 50%;
-  background: var(--color-primary);
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
+  font-size: 16px;
   print-color-adjust: exact;
   -webkit-print-color-adjust: exact;
 }
 
+.report-findings li.good .finding-mark {
+  background: var(--color-model-soft);
+  color: var(--color-success-ink);
+}
+
+.report-findings li.bad .finding-mark {
+  background: var(--color-accent-soft);
+  color: var(--color-danger-ink);
+}
+
+.finding-text {
+  min-width: 0;
+  padding-top: 2px;
+}
+
 .report-findings strong {
   color: var(--color-text-primary);
-  font-weight: 650;
+  font-weight: 700;
   font-variant-numeric: lining-nums tabular-nums;
 }
 
@@ -782,6 +1173,89 @@ onMounted(load);
 
 .report-findings strong.down {
   color: var(--color-danger-ink);
+}
+
+.month-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-primary);
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-color: transparent;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.month-link:hover,
+.month-link:focus-visible {
+  text-decoration-color: currentColor;
+}
+
+.month-hint {
+  margin: 0 0 8px;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.month-chart.is-pickable {
+  cursor: pointer;
+}
+
+@media (max-width: 860px) {
+  .band-head {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  /* Stacked, the heading is as tall as its text: the 260px it asks for beside the picker would
+     otherwise become empty space above and below it. */
+  .band-heading {
+    flex: none;
+  }
+
+  .band-controls {
+    justify-content: flex-start;
+  }
+
+  .band-mark {
+    display: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .report-band {
+    gap: 12px;
+    padding: 16px;
+  }
+
+  /* Print and Export share a row of their own under the period. */
+  .band-actions {
+    flex: 1 1 100%;
+  }
+
+  .band-actions > * {
+    flex: 1 1 0;
+    justify-content: center;
+  }
+
+  .tile-value {
+    font-size: var(--text-lg);
+  }
+
+  .band-tile .figure-full {
+    display: none;
+  }
+
+  .band-tile .figure-short {
+    display: inline;
+  }
+
+  .tile-from {
+    display: none;
+  }
 }
 
 /* These tables are sized for phones too, so the shared 720px minimum does not apply. */
@@ -986,7 +1460,6 @@ onMounted(load);
 }
 
 .month-table tfoot th {
-  color: var(--color-text-primary);
   font-size: var(--text-base);
   text-align: left;
 }
@@ -994,7 +1467,9 @@ onMounted(load);
 .month-table tfoot th,
 .month-table tfoot td {
   border-top: 1px solid var(--color-border-strong);
-  color: var(--color-text-primary);
+  /* The same soft blue as the month totals on Bookings and Expenses, so a total looks like a total everywhere. */
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
   font-weight: 650;
 }
 
@@ -1305,8 +1780,36 @@ onMounted(load);
 
 /* Printing: the report on paper, without the app around it. */
 @media print {
-  .report-period :deep(.period-select) {
+  .band-controls,
+  .band-mark,
+  .month-hint {
     display: none;
+  }
+
+  .report-band {
+    border: 1px solid #000;
+    background: #fff;
+    color: #000;
+  }
+
+  .band-kicker,
+  .report-period-text,
+  .report-period-text strong,
+  .tile-label,
+  .tile-value,
+  .tile-from,
+  .tile-change {
+    color: #000;
+  }
+
+  .band-tile {
+    border-color: #999;
+    background: #fff;
+  }
+
+  .month-link {
+    color: #000;
+    text-decoration: none;
   }
 
   .print-heading {

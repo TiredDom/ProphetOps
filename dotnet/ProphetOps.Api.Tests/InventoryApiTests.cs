@@ -70,7 +70,6 @@ public class InventoryApiTests : IDisposable
             inclusions = "Flights, hotel, tours",
             availableSlots = 20,
             soldCount = 0,
-            reservedCount = 0,
             status = "Normal",
         });
         Assert.Equal(HttpStatusCode.OK, create.StatusCode);

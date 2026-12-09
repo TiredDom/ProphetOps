@@ -281,7 +281,8 @@ test('Record forms, panels, undo and bulk updates', async (t) => {
     await page.getByRole('button', { name: 'Beta Retreat' }).click();
     const pkgPanel = page.getByRole('dialog', { name: 'Package PKG-2' });
     await pkgPanel.waitFor();
-    assert.ok((await pkgPanel.innerText()).includes('4 open, of 36 in all'));
+    const seats = (await pkgPanel.locator('.seat-key').innerText()).replace(/\s+/g, ' ');
+    assert.ok(seats.includes('4 left') && seats.includes('36 in all'), seats);
     await pkgPanel.getByRole('button', { name: 'Edit package' }).click();
     const pkgForm = page.getByRole('dialog', { name: 'Edit package' });
     await pkgForm.waitFor();

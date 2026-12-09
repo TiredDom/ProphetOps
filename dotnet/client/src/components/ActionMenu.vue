@@ -23,6 +23,7 @@
         v-if="open"
         :id="menuId"
         class="action-menu-list"
+        :class="{ 'is-start': opensFromStart }"
         role="menu"
         :aria-labelledby="triggerId"
         @keydown="onMenuKeydown"
@@ -90,9 +91,16 @@ const open = ref(false);
 const root = ref<HTMLElement | null>(null);
 const trigger = ref<HTMLButtonElement | null>(null);
 
+// The list opens from the button's right edge. Where that would run off the left of the screen, as
+// when the button starts a row of actions on a phone, it opens from the button's left edge instead.
+const opensFromStart = ref(false);
+
 async function show(index = 0) {
+  opensFromStart.value = false;
   open.value = true;
   await nextTick();
+  const list = root.value?.querySelector<HTMLElement>('.action-menu-list');
+  if (list && list.getBoundingClientRect().left < 8) opensFromStart.value = true;
   focusEntry(index);
 }
 
@@ -206,6 +214,12 @@ defineExpose({ hide });
   background: var(--color-surface);
   box-shadow: var(--shadow-lg);
   transform-origin: top right;
+}
+
+.action-menu-list.is-start {
+  right: auto;
+  left: 0;
+  transform-origin: top left;
 }
 
 .action-menu-item {

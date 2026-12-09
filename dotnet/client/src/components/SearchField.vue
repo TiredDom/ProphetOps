@@ -80,8 +80,10 @@ function clear() {
   }
 }
 
+/* The box around the field carries the focus ring, so the field itself does not draw a second. */
 .search-field input:focus {
   outline: none;
+  box-shadow: none;
 }
 
 .search-field input::placeholder {

@@ -17,7 +17,7 @@ Windows build for an office machine remains available as the legacy/local path.
 | --- | --- |
 | **Home** | The Holt-Winters forecast with its 80% range, suggestions drawn from it, the forecast in plain words, this month so far, what needs attention, and recent activity |
 | **Bookings** | Ready-made package bookings and tailored quotations, moved along Pending, Reserved, Confirmed and Completed, or cancelled or rebooked with a reason |
-| **Packages** | Travel packages with prices, photos and slots (open / sold / reserved), and each package's expected demand against its open slots |
+| **Packages** | Travel packages with prices, photos and slots (open / sold / on hold), and each package's expected demand against its open slots |
 | **Expenses** | Operating costs by category, optionally tied to a package, with spending suggestions and a cost scenario on the revenue forecast |
 | **Reports** | Revenue, costs and revenue after costs for any period, compared like for like with the period before, broken down by package, destination, spending category and payment |
 | **Team & access** | Accounts and role assignment (Owner only) |

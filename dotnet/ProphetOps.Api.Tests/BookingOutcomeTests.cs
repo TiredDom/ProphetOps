@@ -5,6 +5,7 @@ using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using ProphetOps.Data;
+using ProphetOps.Domain;
 using Xunit;
 
 namespace ProphetOps.Api.Tests;
@@ -27,7 +28,8 @@ public class BookingOutcomeTests : IDisposable
         entryType = "Package preset", source = "Package preset", travelDate, revision,
     };
 
-    /// Records a booking, then puts it straight at the step the test starts from.
+    /// Records a booking, then puts it straight at the step the test starts from. A real step to
+    /// Confirmed sells the seats the booking held, so the jump moves them as well.
     private async Task Add(HttpClient client, object booking)
     {
         var body = JsonSerializer.SerializeToNode(booking)!.AsObject();
@@ -35,8 +37,16 @@ public class BookingOutcomeTests : IDisposable
         body["bookingStatus"] = "Pending";
         (await client.PostAsJsonAsync("/api/bookings", body)).EnsureSuccessStatusCode();
         using var scope = _factory.Services.CreateScope();
-        await scope.ServiceProvider.GetRequiredService<AppDbContext>().Bookings.Where(b => b.Code == code)
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        await db.Bookings.Where(b => b.Code == code)
             .ExecuteUpdateAsync(set => set.SetProperty(b => b.BookingStatus, status));
+        if (!BookingFlow.IsOnHold(status) && (string?)body["packageId"] is { } package)
+        {
+            var passengers = (int)body["y"]!;
+            await db.TravelPackages.Where(p => p.Code == package).ExecuteUpdateAsync(set => set
+                .SetProperty(p => p.ReservedCount, p => p.ReservedCount - passengers)
+                .SetProperty(p => p.SoldCount, p => p.SoldCount + passengers));
+        }
     }
 
     private static async Task<JsonElement> Find(HttpClient client, string code) =>
@@ -46,6 +56,15 @@ public class BookingOutcomeTests : IDisposable
     private static async Task<int> Slots(HttpClient client, string code) =>
         (await client.GetFromJsonAsync<JsonElement>("/api/inventory")).EnumerateArray()
         .First(p => p.GetProperty("id").GetString() == code).GetProperty("availableSlots").GetInt32();
+
+    /// A package's seats as (open, sold, on hold).
+    private static async Task<(int Open, int Sold, int OnHold)> Seats(HttpClient client, string code)
+    {
+        var p = (await client.GetFromJsonAsync<JsonElement>("/api/inventory")).EnumerateArray()
+            .First(p => p.GetProperty("id").GetString() == code);
+        return (p.GetProperty("availableSlots").GetInt32(), p.GetProperty("soldCount").GetInt32(),
+            p.GetProperty("reservedCount").GetInt32());
+    }
 
     private static async Task<int> Revenue(HttpClient client) =>
         (await client.GetFromJsonAsync<JsonElement>("/api/dashboard")).GetProperty("revenue").GetInt32();
@@ -164,6 +183,74 @@ public class BookingOutcomeTests : IDisposable
         Assert.Equal("Confirmed", (await Find(owner, "BKG-C1")).GetProperty("bookingStatus").GetString());
         Assert.Equal(slots - 2, await Slots(owner, "PKG-101"));
         Assert.Equal(revenue + 24_000, await Revenue(owner));
+    }
+
+    [Fact]
+    public async Task Seats_stay_on_hold_until_the_booking_is_confirmed()
+    {
+        using var owner = await Owner();
+        var (open, sold, held) = await Seats(owner, "PKG-101");
+
+        (await owner.PostAsJsonAsync("/api/bookings", Booking("BKG-H1"))).EnsureSuccessStatusCode();
+        Assert.Equal((open - 2, sold, held + 2), await Seats(owner, "PKG-101"));
+        (await Step(owner, "BKG-H1", "reserve", 1)).EnsureSuccessStatusCode();
+        Assert.Equal((open - 2, sold, held + 2), await Seats(owner, "PKG-101"));
+
+        (await Step(owner, "BKG-H1", "confirm", 2)).EnsureSuccessStatusCode();
+        Assert.Equal((open - 2, sold + 2, held), await Seats(owner, "PKG-101"));
+
+        // A step back from Confirmed holds the seats again.
+        (await owner.PutAsJsonAsync("/api/bookings/BKG-H1", Booking("BKG-H1", "Reserved", revision: 3))).EnsureSuccessStatusCode();
+        Assert.Equal((open - 2, sold, held + 2), await Seats(owner, "PKG-101"));
+    }
+
+    [Fact]
+    public async Task Cancelling_voiding_or_reopening_moves_seats_from_where_they_are()
+    {
+        using var owner = await Owner();
+        var start = await Seats(owner, "PKG-101");
+        (await owner.PostAsJsonAsync("/api/bookings", Booking("BKG-H2"))).EnsureSuccessStatusCode();
+        (await owner.PostAsJsonAsync("/api/bookings", Booking("BKG-H3"))).EnsureSuccessStatusCode();
+        (await Step(owner, "BKG-H3", "reserve", 1)).EnsureSuccessStatusCode();
+        (await Step(owner, "BKG-H3", "confirm", 2)).EnsureSuccessStatusCode();
+        Assert.Equal((start.Open - 4, start.Sold + 2, start.OnHold + 2), await Seats(owner, "PKG-101"));
+
+        // The Pending booking gives its seats back from hold, the confirmed one from sold.
+        (await owner.PostAsJsonAsync("/api/bookings/BKG-H2/cancel", new { reason = "Client cancelled", revision = 1 })).EnsureSuccessStatusCode();
+        Assert.Equal((start.Open - 2, start.Sold + 2, start.OnHold), await Seats(owner, "PKG-101"));
+        (await owner.PostAsJsonAsync("/api/bookings/BKG-H3/void", new { reason = "Duplicate", revision = 3 })).EnsureSuccessStatusCode();
+        Assert.Equal(start, await Seats(owner, "PKG-101"));
+
+        // Reopened, the cancelled booking is Pending again, so its seats go back on hold.
+        (await owner.PostAsJsonAsync("/api/bookings/BKG-H2/reopen", new { revision = 2 })).EnsureSuccessStatusCode();
+        Assert.Equal((start.Open - 2, start.Sold, start.OnHold + 2), await Seats(owner, "PKG-101"));
+    }
+
+    [Fact]
+    public async Task Editing_a_package_leaves_its_seats_on_hold_to_the_bookings()
+    {
+        using var owner = await Owner();
+        (await owner.PostAsJsonAsync("/api/bookings", Booking("BKG-H4"))).EnsureSuccessStatusCode();
+        var package = (await owner.GetFromJsonAsync<JsonElement>("/api/inventory")).EnumerateArray()
+            .First(p => p.GetProperty("id").GetString() == "PKG-101");
+        var (open, sold, held) = await Seats(owner, "PKG-101");
+
+        // A page loaded before the change may still send the old typed number; it changes nothing.
+        var edit = await owner.PutAsJsonAsync("/api/inventory/PKG-101", new
+        {
+            id = "PKG-101",
+            packageName = package.GetProperty("packageName").GetString(),
+            destination = package.GetProperty("destination").GetString(),
+            duration = package.GetProperty("duration").GetString(),
+            basePrice = package.GetProperty("basePrice").GetInt32(),
+            inclusions = package.GetProperty("inclusions").GetString(),
+            availableSlots = open + 5,
+            soldCount = sold,
+            reservedCount = 0,
+            revision = package.GetProperty("revision").GetInt32(),
+        });
+        edit.EnsureSuccessStatusCode();
+        Assert.Equal((open + 5, sold, held), await Seats(owner, "PKG-101"));
     }
 
     [Fact]

@@ -84,7 +84,7 @@ public class ExportController : ControllerBase
             });
 
         return Download("packages",
-            "code,package,destination,duration,price,inclusions,slots,sold,reserved,status",
+            "code,package,destination,duration,price,inclusions,slots,sold,on_hold,status",
             rows);
     }
 

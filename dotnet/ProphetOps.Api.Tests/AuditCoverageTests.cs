@@ -95,7 +95,6 @@ public class AuditCoverageTests : IDisposable
             inclusions = "Meals",
             availableSlots = 8,
             soldCount = 0,
-            reservedCount = 0,
         }));
         var packageRevision = createdPackage.GetProperty("revision").GetInt32();
 
@@ -109,7 +108,6 @@ public class AuditCoverageTests : IDisposable
             inclusions = "Meals and transfers",
             availableSlots = 7,
             soldCount = 1,
-            reservedCount = 0,
             revision = packageRevision,
         }));
         packageRevision = updatedPackage.GetProperty("revision").GetInt32();
@@ -190,7 +188,6 @@ public class AuditCoverageTests : IDisposable
             basePrice = 12000,
             availableSlots = 1,
             soldCount = 0,
-            reservedCount = 0,
         })).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/expenses", new
         {

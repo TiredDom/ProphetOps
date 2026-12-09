@@ -1,8 +1,8 @@
 <template>
   <ForecastBand
     v-if="visible || pending"
-    :title="`${monthLabel} against the forecast`"
-    subtitle="Recorded so far, beside the forecast for the whole month"
+    :title="`How ${monthName} is going`"
+    :subtitle="subtitle"
     :summary="summary"
     :pending="pending"
   >
@@ -10,47 +10,43 @@
       <RouterLink to="/home" class="band-link">See the forecast <UiIcon name="arrow-right" /></RouterLink>
     </template>
 
-    <template v-if="step">
-      <p class="pace-figures">
-        <span><strong class="band-figure">{{ peso(recorded) }}</strong> recorded so far</span>
-        <span>
-          <strong class="band-model">{{ formatConcisePeso(step.value) }}</strong> forecast for {{ monthName(step) }},
-          <span class="band-muted">likely {{ formatConcisePeso(step.lower) }} to {{ formatConcisePeso(step.upper) }}</span>
-        </span>
-        <span class="band-muted">Day {{ day }} of {{ daysInMonth }}</span>
-      </p>
-      <p v-if="bookingStep" class="pace-figures pace-counts">
-        <span>
-          <strong class="band-figure">{{ count(recordedBookings) }}</strong>
-          {{ recordedBookings === 1 ? 'booking' : 'bookings' }} so far
-        </span>
-        <span>
-          <strong class="band-model">about {{ count(bookingStep.value) }}</strong> forecast,
-          <span class="band-muted">likely {{ count(bookingStep.lower) }} to {{ count(bookingStep.upper) }}</span>
-        </span>
-      </p>
+    <!-- A line the size of the figures to come, so nothing below moves when they arrive. Phones
+         fold the band, and the band holds that place itself. -->
+    <template v-if="!compact" #pending>
+      <span class="pace-placeholder"></span>
+    </template>
 
-      <div class="pace-track" role="img" :aria-label="trackLabel">
-        <span class="pace-range" :style="{ left: percent(step.lower), width: span(step.lower, step.upper) }"></span>
-        <span class="pace-recorded" :style="{ width: percent(recorded) }"></span>
-        <span class="pace-marker" :style="{ left: percent(step.value) }"></span>
-      </div>
-      <div class="pace-key" aria-hidden="true">
-        <span><i class="key-recorded"></i>Recorded</span>
-        <span><i class="key-range"></i>Likely range</span>
-        <span><i class="key-marker"></i>Forecast</span>
+    <template v-if="step">
+      <!-- Phones drop the subtitle, so the day of the month comes with the figures. -->
+      <p class="pace-day">{{ subtitle }}</p>
+
+      <!-- Two short statements that read as sentences, side by side: what has come in so far, then
+           what the forecast expects for the whole month. Phones stack them. -->
+      <div class="pace-frame">
+        <dl class="pace">
+          <div class="pace-row">
+            <dt class="pace-label">So far</dt>
+            <dd class="pace-figure band-figure">{{ recordedText }}</dd>
+            <dd class="pace-detail">{{ recordedDetail }}</dd>
+          </div>
+          <div class="pace-row">
+            <dt class="pace-label">Expected this month</dt>
+            <dd class="pace-figure band-model">{{ expectedText }}</dd>
+            <dd class="pace-detail">{{ expectedDetail }}</dd>
+          </div>
+        </dl>
       </div>
     </template>
 
     <p v-else class="band-muted">
-      The forecast covers {{ forecastSpan(forecast) }}, so it says nothing about {{ monthLabel }} yet.
+      The forecast only covers {{ forecastSpan(forecast) }}, so there is nothing for {{ monthLabel }} yet.
     </p>
 
     <p v-if="gap" class="band-warning">
       <UiIcon name="alert" />
       <span>
-        No bookings are recorded for {{ describeMonths(gap) }}, so the forecast works from {{ gap.lastRecorded }}.
-        Recording them brings it up to date.
+        No bookings are recorded for {{ describeMonths(gap) }}, so the forecast is based on bookings up to
+        {{ gap.lastRecorded }}.
       </span>
     </p>
   </ForecastBand>
@@ -59,16 +55,16 @@
 <script setup lang="ts">
 import { computed, onMounted } from 'vue';
 import { useForecast } from '../../composables/useForecast';
+import { useMediaQuery } from '../../composables/useMediaQuery';
 import { formatConcisePeso } from '../../forecastChart';
 import {
   describeMonths,
   forecastSpan,
   labelOfMonthKey,
-  monthName,
   stepForMonth,
   unrecordedMonths,
 } from '../../forecastFacts';
-import { count, peso } from '../../format';
+import { count } from '../../format';
 import UiIcon from '../UiIcon.vue';
 import ForecastBand from './ForecastBand.vue';
 
@@ -81,9 +77,12 @@ const props = withDefaults(defineProps<{ recorded: number; today: string; record
 const { state, allowed, load } = useForecast();
 const bookingForecast = useForecast('bookings');
 const forecast = computed(() => state.data);
+const compact = useMediaQuery('(max-width: 640px)');
 
 const monthKey = computed(() => props.today.slice(0, 7));
-const monthLabel = computed(() => (monthKey.value ? labelOfMonthKey(monthKey.value) : 'This month'));
+const monthLabel = computed(() => (monthKey.value ? labelOfMonthKey(monthKey.value) : 'this month'));
+// "December": the title needs no year, as it is always this month.
+const monthName = computed(() => (monthKey.value ? monthLabel.value.split(' ')[0] : 'this month'));
 const step = computed(() => stepForMonth(forecast.value, monthKey.value));
 const bookingStep = computed(() => stepForMonth(bookingForecast.state.data, monthKey.value));
 const gap = computed(() => unrecordedMonths(forecast.value, props.today));
@@ -96,27 +95,32 @@ const daysInMonth = computed(() => {
   return new Date(Date.UTC(year, month, 0)).getUTCDate();
 });
 
-const scale = computed(() => Math.max(step.value?.upper ?? 0, step.value?.value ?? 0, props.recorded, 1) * 1.06);
+// Shown while the forecast loads too, so the heading keeps its height.
+const subtitle = computed(() => (pending.value || step.value ? `Day ${day.value} of ${daysInMonth.value}` : ''));
 
-function percent(value: number): string {
-  return `${Math.max(0, Math.min(100, (value / scale.value) * 100))}%`;
+function bookingsText(value: number): string {
+  const n = Math.round(value);
+  return `${count(n)} ${n === 1 ? 'booking' : 'bookings'}`;
 }
 
-function span(from: number, to: number): string {
-  return `${Math.max(0, Math.min(100, ((to - from) / scale.value) * 100))}%`;
-}
+// Short pesos on both lines, so what has come in and what is expected compare at a glance.
+const recordedText = computed(() => formatConcisePeso(props.recorded));
+const expectedText = computed(() => (step.value ? formatConcisePeso(step.value.value) : ''));
 
-const summary = computed(() => {
-  if (!step.value) return 'The forecast does not cover this month yet.';
-  const counted = bookingStep.value ? ` · ${count(props.recordedBookings)} of about ${count(bookingStep.value.value)} bookings` : '';
-  const recorded = `${peso(props.recorded)} of ${formatConcisePeso(step.value.value)} forecast${counted}`;
-  return gap.value ? `${recorded} · recent months unrecorded` : recorded;
+const recordedDetail = computed(() => {
+  const from = `from ${bookingsText(props.recordedBookings)}`;
+  const expected = step.value?.value ?? 0;
+  return expected > 0 && props.recorded > expected ? `${from}, already more than expected for the month` : from;
 });
 
-const trackLabel = computed(() => {
-  if (!step.value) return '';
-  return `${peso(props.recorded)} recorded so far against a forecast of ${formatConcisePeso(step.value.value)}, `
-    + `likely between ${formatConcisePeso(step.value.lower)} and ${formatConcisePeso(step.value.upper)}.`;
+const expectedDetail = computed(() =>
+  bookingStep.value ? `from about ${bookingsText(bookingStep.value.value)}` : 'for the whole month');
+
+// The line a phone folds the band to.
+const summary = computed(() => {
+  if (!step.value) return 'The forecast does not cover this month yet.';
+  const line = `${recordedText.value} so far · ${expectedText.value} expected this month`;
+  return gap.value ? `${line} · recent months not recorded` : line;
 });
 
 onMounted(() => {
@@ -126,96 +130,98 @@ onMounted(() => {
 </script>
 
 <style scoped>
-.pace-figures {
+.pace-day {
+  display: none;
+  color: var(--color-on-shell-muted);
+  font-size: var(--text-sm);
+}
+
+.pace-frame {
+  container: pace / inline-size;
+  min-width: 0;
+}
+
+/* One line: each statement reads straight through, the amount in bold between its words, with
+   space rather than a rule between the two. A narrower band wraps the second under the first. */
+.pace {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 4px 22px;
+  gap: 6px 48px;
+  margin: 0;
+}
+
+.pace-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.pace-row dd {
+  margin: 0;
+  min-width: 0;
+}
+
+.pace-label,
+.pace-detail {
   color: var(--color-on-shell-soft);
   font-size: var(--text-base);
 }
 
-.pace-figures strong {
-  font-size: var(--text-lg);
-  letter-spacing: -0.01em;
-}
-
-.pace-counts {
-  margin-top: -4px;
-}
-
-.pace-counts strong {
+.pace-figure {
   font-size: var(--text-md);
+  white-space: nowrap;
 }
 
-/* Recorded revenue fills from the left in white; the likely range is a teal band with the
-   forecast itself marked inside it. */
-.pace-track {
-  position: relative;
-  height: 14px;
-  border-radius: var(--radius-pill);
-  background: rgba(255, 255, 255, 0.08);
-  overflow: hidden;
+/* Phones: the name and amount on one line, what it comes from under them. */
+@container pace (max-width: 559px) {
+  .pace {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 12px;
+  }
+
+  .pace-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      'label figure'
+      'detail detail';
+    column-gap: 12px;
+    row-gap: 2px;
+  }
+
+  .pace-label {
+    grid-area: label;
+    color: var(--color-on-shell-muted);
+    font-size: var(--text-sm);
+  }
+
+  .pace-figure {
+    grid-area: figure;
+    justify-self: end;
+  }
+
+  .pace-detail {
+    grid-area: detail;
+    font-size: var(--text-sm);
+    line-height: 1.45;
+  }
 }
 
-.pace-range {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  background: rgba(134, 217, 197, 0.3);
-}
-
-.pace-recorded {
-  position: absolute;
-  top: 3px;
-  bottom: 3px;
-  left: 0;
-  min-width: 3px;
-  border-radius: var(--radius-pill);
-  background: var(--color-on-shell);
-}
-
-.pace-marker {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  width: 3px;
-  margin-left: -1.5px;
-  background: var(--color-model-on-shell);
-}
-
-.pace-key {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 18px;
-  color: var(--color-on-shell-muted);
-  font-size: var(--text-xs);
-}
-
-.pace-key span {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.pace-key i {
-  display: inline-block;
-  width: 14px;
-  height: 8px;
-  border-radius: 2px;
-}
-
-.key-recorded {
-  background: var(--color-on-shell);
-}
-
-.key-range {
-  background: rgba(134, 217, 197, 0.45);
-}
-
-.pace-key i.key-marker {
-  width: 3px;
+.pace-placeholder {
+  display: block;
+  width: min(600px, 85%);
   height: 12px;
-  background: var(--color-model-on-shell);
+  margin: 6px 0;
+  border-radius: var(--radius-sm);
+  background: rgba(255, 255, 255, 0.1);
+}
+
+@media (max-width: 640px) {
+  .pace-day {
+    display: block;
+  }
 }
 </style>

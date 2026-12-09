@@ -17,7 +17,7 @@ public class ExportApiTests : IDisposable
         "code,date,client,package,destination,passengers,revenue,payment,status,staff,notes,source,voided,void_reason,travel_date,close_reason,rebooked_to";
 
     private const string PackageHeadings =
-        "code,package,destination,duration,price,inclusions,slots,sold,reserved,status";
+        "code,package,destination,duration,price,inclusions,slots,sold,on_hold,status";
 
     private async Task<HttpClient> SignedIn()
     {

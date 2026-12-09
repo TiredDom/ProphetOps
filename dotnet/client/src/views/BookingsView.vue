@@ -1,13 +1,5 @@
 <template>
   <AppShell title="Bookings">
-    <template #actions>
-      <ActionMenu v-if="!loading && bookings.length === 0" :items="menuItems" />
-      <button class="primary-button" type="button" aria-keyshortcuts="N" @click="openForm">
-        <UiIcon name="plus" />
-        Add booking
-      </button>
-    </template>
-
     <section class="dss-page">
       <Drawer :open="showForm" :title="drawerTitle" :dirty="formDirty" @close="closeForm">
         <p v-if="formError" class="drawer-form-error" role="alert">{{ formError }}</p>
@@ -447,113 +439,192 @@
         message="Record your first booking or quotation to start tracking passengers and revenue."
       >
         <template #action>
-          <button class="primary-button" type="button" @click="openForm">Add booking</button>
+          <button class="primary-button" type="button" aria-keyshortcuts="N" @click="openForm">Add booking</button>
+          <button class="secondary-button" type="button" @click="openImport">
+            <UiIcon name="upload" />
+            Import from a file
+          </button>
         </template>
       </EmptyState>
 
-      <section v-else class="content-panel records-panel" aria-label="Bookings">
-        <div class="records-tools">
-          <SearchField v-model="filters.q" placeholder="Search client, package, destination or ID" />
+      <section v-else class="content-panel ledger" aria-label="Bookings">
+        <!-- 1. Find: search, the period and the package, in one row -->
+        <div class="ledger-tools">
+          <SearchField v-model="filters.q" placeholder="Search client, trip or ID" />
           <PeriodSelect
             v-model:period="periodKey"
             v-model:from="filters.from"
             v-model:to="filters.to"
             :today="businessToday"
+            :earliest="earliestDate"
+            :latest="latestDate"
+            custom-dates-only
           />
-          <label v-if="stacked" class="records-sort">
-            <span class="visually-hidden">Sort bookings</span>
-            <select v-model="filters.sort">
-              <option v-for="option in sortOptions" :key="option.key" :value="option.key">{{ option.label }}</option>
+          <label class="ledger-pick" :class="{ 'is-set': filters.pkg !== '' }">
+            <span class="visually-hidden">Package</span>
+            <UiIcon name="ticket" class="ledger-pick-icon" />
+            <select v-model="filters.pkg">
+              <option value="">Any package</option>
+              <option v-for="option in packageOptions" :key="option.id" :value="option.id">{{ option.label }}</option>
             </select>
           </label>
-          <ActionMenu compact label="List options" :items="menuItems" />
-        </div>
-
-        <div class="records-filters" role="group" aria-label="Filter by payment">
-          <button
-            v-for="option in paymentOptions"
-            :key="option.key"
-            type="button"
-            class="filter-chip"
-            :aria-pressed="filters.payment === option.key"
-            @click="filters.payment = option.key"
-          >
-            {{ option.label }}
-            <span class="chip-count">{{ count(paymentCounts[option.key] ?? 0) }}</span>
-          </button>
-          <span v-if="closedInScope > 0 || voidedInScope > 0" class="chip-divider" aria-hidden="true"></span>
-          <button
-            v-if="closedInScope > 0"
-            type="button"
-            class="filter-chip"
-            :aria-pressed="showClosed"
-            @click="filters.closed = showClosed ? '' : '1'"
-          >
-            Show cancelled
-            <span class="chip-count">{{ count(closedInScope) }}</span>
-          </button>
-          <template v-if="voidedInScope > 0">
-            <button
-              type="button"
-              class="filter-chip"
-              :aria-pressed="showVoided"
-              @click="filters.voided = showVoided ? '' : '1'"
-            >
-              Show voided
-              <span class="chip-count">{{ count(voidedInScope) }}</span>
+          <!-- Phones have no column headings to sort by, so the order is a small picker beside the search. -->
+          <span v-if="stacked" class="ledger-tools-end">
+            <button v-if="selecting" class="table-link" type="button" @click="toggleSelecting">
+              Done<span class="visually-hidden"> selecting</span>
             </button>
-          </template>
+            <label class="records-sort ledger-sort" :title="`Order: ${sortLabel}`">
+              <span class="visually-hidden">Sort bookings</span>
+              <UiIcon name="sort" />
+              <select v-model="filters.sort">
+                <option v-for="option in sortOptions" :key="option.key" :value="option.key">{{ option.label }}</option>
+              </select>
+            </label>
+          </span>
+          <ListActions :items="menuItems" add-label="Add booking" @add="openForm" />
         </div>
 
-        <p class="records-summary" aria-live="polite">
-          <span class="summary-figure"><strong>{{ count(active.length) }}</strong> {{ active.length === 1 ? 'booking' : 'bookings' }}</span>
-          <span class="summary-figure"><strong>{{ count(activePassengers) }}</strong> {{ activePassengers === 1 ? 'passenger' : 'passengers' }}</span>
-          <span class="summary-figure"><strong>{{ peso(activeRevenue) }}</strong> revenue</span>
-          <span v-if="filters.payment === 'all' && unpaidInView.length" class="summary-figure tone-warning">
-            <strong>{{ peso(unpaidValue) }}</strong> in {{ count(unpaidInView.length) }} unpaid {{ unpaidInView.length === 1 ? 'booking' : 'bookings' }}
-          </span>
-          <span class="summary-scope">{{ scopeText }}</span>
-          <button v-if="isFiltered" class="table-link" type="button" @click="clearFilters">Clear filters</button>
-          <button v-if="stacked" class="table-link" type="button" @click="toggleSelecting">
-            {{ selecting ? 'Done' : 'Select' }}<span class="visually-hidden"> bookings</span>
-          </button>
-        </p>
-
-        <template v-if="matching.length">
-          <ul v-if="stacked" class="record-list">
-            <template v-for="section in sections" :key="section.key">
-              <li v-if="section.label && section.summary" class="record-list-month">
-                <span>{{ section.label }}</span>
-                <span>{{ count(section.summary.count) }} {{ section.summary.count === 1 ? 'booking' : 'bookings' }} · {{ peso(section.summary.revenue) }}</span>
-              </li>
-              <li v-for="b in section.items" :key="b.id">
-                <button
-                  class="record-item"
-                  :class="{ 'is-voided': !isCounted(b), selectable: selecting, 'is-selected': selected.has(b.id) }"
-                  type="button"
-                  :aria-pressed="selecting ? selected.has(b.id) : undefined"
-                  :disabled="selecting && !isCounted(b)"
-                  @click="selecting ? toggle(b) : openDetail(b)"
-                >
-                  <span v-if="selecting" class="record-check" aria-hidden="true">
-                    <UiIcon v-if="selected.has(b.id)" name="check" :stroke-width="2.6" />
-                  </span>
-                  <span class="record-item-top">
-                    <span class="record-item-title">{{ b.client }}</span>
-                    <span class="record-item-figure">{{ peso(b.grossRevenue) }}</span>
-                  </span>
-                  <span class="record-item-sub">{{ tripLabel(b) }}</span>
-                  <span class="record-item-meta">
-                    <span>{{ dateLabel(b.ds) }} · {{ b.id }} · {{ b.y }} pax<template v-if="b.voided"> · Voided</template><template v-else-if="b.closed"> · {{ b.bookingStatus }}</template></span>
-                    <span class="record-badge" :class="badge(b.paymentStatus)">{{ stateLabel(b.paymentStatus) }}</span>
-                  </span>
+        <!-- 2. What the bookings on show add up to, and where they stand. Both follow every filter above.
+             Each figure has its own action as a button, and the step cards are the step filter. In each
+             tile the action comes last, so a screen reader says the figure before the button that changes it. -->
+        <div class="ledger-summary">
+          <div class="ledger-stats" aria-live="polite">
+            <div class="ledger-stat">
+              <span class="ledger-stat-label">Revenue</span>
+              <strong class="ledger-stat-figure">{{ peso(activeRevenue) }}</strong>
+              <span class="ledger-stat-note ledger-stat-parts">
+                <span>{{ countLabel(active.length) }}</span><span class="ledger-stat-sep">·</span><span>{{ paxLabel(activePassengers) }}</span>
+                <template v-if="notCounted"><span class="ledger-stat-sep">·</span><span>{{ count(notCounted) }} not counted</span></template>
+              </span>
+              <span class="ledger-stat-action">
+                <button v-if="isFiltered" class="ledger-chip" type="button" @click="clearFilters">
+                  <UiIcon name="close" />Clear filters
                 </button>
-              </li>
-            </template>
-          </ul>
+              </span>
+            </div>
+            <div class="ledger-stat" :class="{ 'is-active': unpaidOnly }">
+              <span class="ledger-stat-label">Unpaid bookings</span>
+              <strong class="ledger-stat-figure" :title="UNPAID_MEANING">{{ peso(unpaidValue) }}</strong>
+              <span class="ledger-stat-note">
+                <span v-if="unpaidInView.length" class="record-badge status-pending">
+                  {{ count(unpaidInView.length) }} unpaid
+                </span>
+                <span v-else-if="active.length" class="record-badge status-paid">All paid</span>
+                <template v-else>Nothing unpaid</template>
+              </span>
+              <span class="ledger-stat-action">
+                <button v-if="unpaidOnly" class="ledger-chip" type="button" @click="filters.payment = ''">
+                  <UiIcon name="close" />Show all
+                </button>
+                <button
+                  v-else-if="unpaidInView.length"
+                  class="ledger-chip is-accent"
+                  type="button"
+                  @click="filters.payment = 'unpaid'"
+                >
+                  <UiIcon name="wallet" />Show unpaid
+                </button>
+              </span>
+            </div>
+          </div>
+
+          <div class="ledger-split" role="group" aria-label="Revenue by booking step">
+            <button
+              v-for="s in stepTotals"
+              :key="s.step"
+              type="button"
+              class="split-card"
+              :class="{ 'is-dim': filters.step !== '' && filters.step !== s.step, 'is-zero': s.count === 0 }"
+              :aria-pressed="filters.step === s.step"
+              :disabled="s.count === 0 && filters.step !== s.step"
+              :title="
+                filters.step === s.step
+                  ? `Showing ${s.label.toLowerCase()} bookings only. Click again for every step.`
+                  : `${s.label}: ${countLabel(s.count)}, ${peso(s.revenue)}, ${s.share}% of the revenue shown`
+              "
+              @click="filters.step = filters.step === s.step ? '' : s.step"
+            >
+              <span class="split-name">{{ s.label }}</span>
+              <span class="split-share">
+                <UiIcon v-if="filters.step === s.step" name="close" class="split-clear" />
+                <template v-else>{{ s.revenue > 0 && s.share === 0 ? '<1' : s.share }}%</template>
+              </span>
+              <span class="split-amount">{{ pesoCompact(s.revenue) }}</span>
+              <span class="split-track" aria-hidden="true">
+                <span class="split-fill" :style="{ width: `${s.share}%` }"></span>
+              </span>
+            </button>
+          </div>
+        </div>
+
+        <!-- 3. The bookings, a month at a time. Months start folded to one line each: the month, how many
+             bookings, its passengers and revenue, and any still unpaid. -->
+        <template v-if="matching.length">
+          <div v-if="stacked" class="ledger-months">
+            <section
+              v-for="section in listedSections"
+              :key="section.key"
+              class="ledger-month"
+              :class="{ 'is-open': monthShown(section) }"
+            >
+              <button
+                v-if="section.label && section.summary"
+                type="button"
+                class="month-bar"
+                :aria-expanded="monthShown(section)"
+                @click="toggleMonth(section.key)"
+              >
+                <UiIcon name="chevron-right" class="month-bar-chevron" />
+                <span class="month-bar-text">
+                  <span class="month-bar-name">{{ section.label }}</span>
+                  <span class="month-bar-meta">{{ countLabel(section.summary.count) }} · {{ count(section.summary.passengers) }} pax</span>
+                </span>
+                <!-- The month's revenue, with any still unpaid under it, so each side of the line stays whole. -->
+                <span class="month-bar-end">
+                  <span class="month-bar-total"><span class="visually-hidden">Revenue </span>{{ peso(section.summary.revenue) }}</span>
+                  <span v-if="section.summary.unpaid" class="month-bar-flag">{{ section.summary.unpaid }} unpaid</span>
+                </span>
+              </button>
+              <ul v-if="monthShown(section)" class="record-list">
+                <li v-for="b in section.items" :key="b.id">
+                  <button
+                    class="record-item"
+                    :class="{ 'is-voided': !isCounted(b), selectable: selecting, 'is-selected': selected.has(b.id) }"
+                    type="button"
+                    :aria-pressed="selecting ? selected.has(b.id) : undefined"
+                    :disabled="selecting && !isCounted(b)"
+                    @click="selecting ? toggle(b) : openDetail(b)"
+                  >
+                    <span v-if="selecting" class="record-check" aria-hidden="true">
+                      <UiIcon v-if="selected.has(b.id)" name="check" :stroke-width="2.6" />
+                    </span>
+                    <span class="record-item-top">
+                      <span class="record-item-title">{{ b.client }}</span>
+                      <span class="record-item-figure">{{ peso(b.grossRevenue) }}</span>
+                    </span>
+                    <span class="record-item-sub">{{ tripLabel(b) }}</span>
+                    <span class="record-item-meta">
+                      <span>{{ dateLabel(b.ds) }} · {{ b.id }} · {{ b.y }} pax<template v-if="b.voided"> · Voided</template><template v-else-if="b.closed"> · {{ b.bookingStatus }}</template></span>
+                      <span class="record-badge" :class="badge(b.paymentStatus)">{{ stateLabel(b.paymentStatus) }}</span>
+                    </span>
+                  </button>
+                </li>
+              </ul>
+            </section>
+          </div>
 
           <div v-else class="dss-table-frame">
-            <table class="dss-table records-table">
+            <table class="dss-table records-table bookings-table">
+              <colgroup>
+                <col class="col-select" />
+                <col class="col-date" />
+                <col class="col-client" />
+                <col class="col-trip" />
+                <col class="col-pax" />
+                <col class="col-revenue" />
+                <col class="col-payment" />
+                <col class="col-status" />
+              </colgroup>
               <thead>
                 <tr>
                   <th scope="col" class="select-cell">
@@ -569,61 +640,96 @@
                   <SortHeader label="Date" field="date" :sort="filters.sort" @sort="sortBy" />
                   <SortHeader label="Client" field="client" :sort="filters.sort" @sort="sortBy" />
                   <th scope="col">Trip</th>
-                  <SortHeader label="Passengers" field="pax" align="right" :sort="filters.sort" @sort="sortBy" />
+                  <SortHeader label="Pax" full-label="Passengers" field="pax" align="right" :sort="filters.sort" @sort="sortBy" />
                   <SortHeader label="Revenue" field="revenue" align="right" :sort="filters.sort" @sort="sortBy" />
                   <th scope="col">Payment</th>
                   <th scope="col">Status</th>
                 </tr>
               </thead>
-              <tbody v-for="section in sections" :key="section.key">
-                <tr v-if="section.label && section.summary" class="month-row">
+              <tbody
+                v-for="section in listedSections"
+                :key="section.key"
+                :class="{ 'is-open': monthShown(section), 'is-month': !!section.label }"
+              >
+                <!-- A month has two totals, passengers and revenue, so "Total" is said once, just before them. -->
+                <tr v-if="section.label && section.summary" class="month-bar-row" @click="toggleMonth(section.key)">
                   <th scope="rowgroup" colspan="4">
-                    {{ section.label }}
-                    <span class="month-count">· {{ count(section.summary.count) }} {{ section.summary.count === 1 ? 'booking' : 'bookings' }}</span>
+                    <span class="month-bar-head">
+                      <span class="month-bar-lead">
+                        <button
+                          type="button"
+                          class="month-bar-toggle"
+                          :aria-expanded="monthShown(section)"
+                          @click.stop="toggleMonth(section.key)"
+                        >
+                          <UiIcon name="chevron-right" class="month-bar-chevron" />
+                          <span class="month-bar-name">{{ section.label }}</span>
+                        </button>
+                        <span class="count-badge">{{ countLabel(section.summary.count) }}</span>
+                      </span>
+                      <span class="month-bar-label">Total</span>
+                    </span>
                   </th>
-                  <td class="num">{{ count(section.summary.passengers) }}</td>
-                  <td class="num">{{ peso(section.summary.revenue) }}</td>
-                  <td colspan="2"></td>
-                </tr>
-                <tr
-                  v-for="b in section.items"
-                  :key="b.id"
-                  class="record-row"
-                  :class="{ 'is-voided': !isCounted(b), 'is-selected': selected.has(b.id) }"
-                  @click="openDetail(b)"
-                >
-                  <td class="select-cell" @click.stop>
-                    <input
-                      type="checkbox"
-                      :checked="selected.has(b.id)"
-                      :disabled="!isCounted(b)"
-                      :aria-label="`Select booking ${b.id}, ${b.client}`"
-                      @click="onCheck(b, $event)"
-                    />
-                  </td>
-                  <td class="cell-date">{{ dateLabel(b.ds) }}</td>
+                  <td class="num month-bar-total">{{ count(section.summary.passengers) }}<span class="visually-hidden"> passengers</span></td>
+                  <td class="num month-bar-total">{{ peso(section.summary.revenue) }}</td>
                   <td>
-                    <button class="row-open" type="button" @click.stop="openDetail(b)">{{ b.client }}</button>
-                    <span class="row-subtext">
-                      {{ b.id }}<span v-if="b.voided" class="voided-tag" :title="b.voidReason ?? ''">Voided</span>
-                    </span>
+                    <span v-if="section.summary.unpaid" class="record-badge status-pending">{{ section.summary.unpaid }} unpaid</span>
                   </td>
-                  <td>
-                    <span class="trip-name">{{ b.package }}</span>
-                    <span class="row-subtext">
-                      {{ b.destination }}<span v-if="isTailored(b)" class="kind-tag">Tailored</span>
-                    </span>
-                  </td>
-                  <td class="num">{{ b.y }}</td>
-                  <td class="num"><strong>{{ peso(b.grossRevenue) }}</strong></td>
-                  <td><span class="record-badge" :class="badge(b.paymentStatus)">{{ stateLabel(b.paymentStatus) }}</span></td>
-                  <td><span class="record-badge" :class="badge(b.bookingStatus)">{{ stateLabel(b.bookingStatus) }}</span></td>
+                  <td></td>
                 </tr>
+                <template v-if="monthShown(section)">
+                  <tr
+                    v-for="b in section.items"
+                    :key="b.id"
+                    class="record-row"
+                    :class="{ 'is-voided': !isCounted(b), 'is-selected': selected.has(b.id) }"
+                    @click="openDetail(b)"
+                  >
+                    <td class="select-cell" @click.stop>
+                      <input
+                        type="checkbox"
+                        :checked="selected.has(b.id)"
+                        :disabled="!isCounted(b)"
+                        :aria-label="`Select booking ${b.id}, ${b.client}`"
+                        @click="onCheck(b, $event)"
+                      />
+                    </td>
+                    <td class="cell-date">
+                      {{ formatDay(b.ds) }}<span v-if="!byDate" class="row-subtext">{{ b.ds.slice(0, 4) }}</span>
+                    </td>
+                    <td>
+                      <button class="row-open" type="button" @click.stop="openDetail(b)">{{ b.client }}</button>
+                      <span class="row-subtext">
+                        <span class="row-id">{{ b.id }}</span><span v-if="b.voided" class="voided-tag" :title="b.voidReason ?? ''">Voided</span>
+                      </span>
+                    </td>
+                    <td>
+                      <span class="trip-name">{{ b.package }}</span>
+                      <span class="row-subtext">
+                        {{ b.destination }}<span v-if="isTailored(b)" class="kind-tag">Tailored</span>
+                      </span>
+                    </td>
+                    <td class="num">{{ b.y }}</td>
+                    <td class="num"><strong>{{ peso(b.grossRevenue) }}</strong></td>
+                    <td><span class="record-badge" :class="badge(b.paymentStatus)">{{ stateLabel(b.paymentStatus) }}</span></td>
+                    <td><span class="record-badge" :class="badge(b.bookingStatus)">{{ stateLabel(b.bookingStatus) }}</span></td>
+                  </tr>
+                </template>
               </tbody>
             </table>
           </div>
 
           <ListFooter
+            v-if="byDate"
+            :shown="listedSections.length"
+            :total="sections.length"
+            :page-size="MONTH_PAGE"
+            noun="months"
+            @more="monthLimit += MONTH_PAGE"
+            @all="monthLimit = sections.length"
+          />
+          <ListFooter
+            v-else
             :shown="shown"
             :total="total"
             :page-size="PAGE"
@@ -654,10 +760,26 @@
           </SelectionBar>
         </template>
 
+        <!-- Nothing to list. A period with no bookings at all says so and where the latest ones are,
+             so an empty "This month" does not look like a fault. -->
         <div v-else class="records-empty">
-          <strong>No bookings match</strong>
-          <span>Try a different search, payment status or period.</span>
-          <button class="table-link" type="button" @click="clearFilters">Clear filters</button>
+          <template v-if="periodEmpty">
+            <strong>Nothing recorded for {{ describeRange(range) }}</strong>
+            <span>The latest booking is from {{ formatDate(latestDate) }}.</span>
+            <span class="records-empty-actions">
+              <button class="ledger-chip is-accent" type="button" @click="showLatestMonth">
+                <UiIcon name="calendar" />Show {{ latestMonthTitle }}
+              </button>
+              <button class="ledger-chip" type="button" @click="periodKey = 'all'">Show any time</button>
+            </span>
+          </template>
+          <template v-else>
+            <strong>No bookings match</strong>
+            <span>Try a different search, step, package or period.</span>
+            <span class="records-empty-actions">
+              <button class="ledger-chip" type="button" @click="clearFilters"><UiIcon name="close" />Clear filters</button>
+            </span>
+          </template>
         </div>
       </section>
     </section>
@@ -668,7 +790,8 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import AppShell from '../components/AppShell.vue';
-import ActionMenu, { type ActionMenuItem } from '../components/ActionMenu.vue';
+import type { ActionMenuItem } from '../components/ActionMenu.vue';
+import ListActions from '../components/ListActions.vue';
 import BookingDetail, { type BookingBusy } from '../components/BookingDetail.vue';
 import Drawer from '../components/Drawer.vue';
 import Skeleton from '../components/Skeleton.vue';
@@ -692,11 +815,24 @@ import { useFieldErrors } from '../composables/useFieldErrors';
 import { useFormDraft } from '../composables/useDraft';
 import { useAuth } from '../stores/auth';
 import { canAccess, canManage } from '../nav';
-import { completeBlock, isCounted, isPriceLocked, nextStep, statusChoices } from '../bookingFlow';
+import { BOOKING_STEPS, completeBlock, isCounted, isPriceLocked, nextStep, statusChoices } from '../bookingFlow';
 import { api, ApiError, type Booking, type BookingAction, type BookingInput, type ImportPreview, type PackageOption } from '../api';
-import { count, peso, stateLabel } from '../format';
-import { describeRange, formatDate, formatDay, inRange, isIsoDate, isPeriodKey, resolvePeriod, type PeriodKey } from '../periods';
-import { compareText, monthSections, nextSort, singleSection, sortParts, type SortDirection } from '../listing';
+import { count, peso, pesoCompact, stateLabel } from '../format';
+import {
+  describeRange,
+  formatDate,
+  formatDay,
+  inRange,
+  isIsoDate,
+  isPeriodKey,
+  matchingPeriod,
+  monthKey,
+  monthOf,
+  monthTitle,
+  resolvePeriod,
+  type PeriodKey,
+} from '../periods';
+import { compareText, monthKeys, monthSections, nextSort, singleSection, sortParts, type SortDirection } from '../listing';
 import { isAfter, listNames, mergeDraft, nextCode, suggestions } from '../records';
 import { rememberRecent } from '../recents';
 
@@ -763,26 +899,52 @@ const historyVersion = ref(0);
 const canSeeHistory = computed(() => canAccess(auth.user?.role, '/reports'));
 const canManageRecords = computed(() => canManage(auth.user?.role));
 
-const menuItems: ActionMenuItem[] = [
-  {
-    label: 'Export bookings',
-    hint: 'Every booking as a CSV file, voided ones marked',
-    icon: 'download',
-    href: '/api/export/bookings.csv',
-  },
-  { label: 'Import from a file', hint: 'Add bookings from a CSV sheet', icon: 'upload', run: openImport },
-];
+// The list's options sit in its toolbar, as on Expenses: the file in and out, the bookings that
+// never count (listed only when asked for), and folding the months.
+const menuItems = computed<ActionMenuItem[]>(() => {
+  const items: ActionMenuItem[] = [
+    {
+      label: 'Export bookings',
+      hint: 'Every booking as a CSV file, voided ones marked',
+      icon: 'download',
+      href: '/api/export/bookings.csv',
+    },
+    { label: 'Import from a file', hint: 'Add bookings from a CSV sheet', icon: 'upload', run: openImport },
+  ];
+  if (showClosed.value) {
+    items.push({ label: 'Hide cancelled and rebooked', hint: 'They never count towards a total', icon: 'close', run: () => (filters.closed = '') });
+  } else if (closedInScope.value > 0) {
+    items.push({
+      label: `Show cancelled and rebooked (${count(closedInScope.value)})`,
+      hint: 'List them too; they still do not count towards a total',
+      icon: 'close',
+      run: () => (filters.closed = '1'),
+    });
+  }
+  if (showVoided.value) {
+    items.push({ label: 'Hide voided bookings', hint: 'Voided bookings never count towards a total', icon: 'void', run: () => (filters.voided = '') });
+  } else if (voidedInScope.value > 0) {
+    items.push({
+      label: `Show voided bookings (${count(voidedInScope.value)})`,
+      hint: 'List them too; they still do not count towards a total',
+      icon: 'void',
+      run: () => (filters.voided = '1'),
+    });
+  }
+  if (stacked.value && !selecting.value && bookings.value.length) {
+    items.push({ label: 'Select bookings', hint: 'Tick several to mark them paid or confirm them at once', icon: 'check', run: toggleSelecting });
+  }
+  if (byDate.value && allMonths.value.length > 1) {
+    if (anyOpen.value) items.push({ label: 'Fold all months', hint: 'One line a month, with its totals', icon: 'chevron-right', run: foldAll });
+    if (anyFolded.value) items.push({ label: 'Open all months', hint: 'Show every booking', icon: 'chevron-down', run: openAll });
+  }
+  return items;
+});
 
 // ----- Filters, kept in the address -----
 
-const paymentOptions = [
-  { key: 'all', label: 'All' },
-  // Unpaid matches what Home counts: every active booking that is not fully paid.
-  { key: 'unpaid', label: 'Unpaid' },
-  { key: 'paid', label: 'Paid' },
-  { key: 'partially-paid', label: 'Partially paid' },
-  { key: 'pending', label: 'Pending' },
-];
+// Said when the unpaid figure is pointed at: what it is, and what it is not.
+const UNPAID_MEANING = 'The booked value of the bookings not yet fully paid. Part-payments are not recorded, so it is not the balance owed.';
 
 const sortOptions = [
   { key: 'date-desc', label: 'Newest first' },
@@ -798,9 +960,12 @@ const sortOptions = [
 const firstDirection: Record<string, SortDirection> = { date: 'desc', client: 'asc', pax: 'desc', revenue: 'desc' };
 
 const filters = useQueryState(
-  { q: '', payment: 'all', period: 'all', from: '', to: '', closed: '', voided: '', sort: 'date-desc' },
+  { q: '', payment: '', step: '', pkg: '', period: 'all', from: '', to: '', closed: '', voided: '', sort: 'date-desc' },
   {
-    payment: (value) => paymentOptions.some((option) => option.key === value),
+    // Unpaid matches what Home counts: every booking that counts and is not fully paid.
+    payment: (value) => value === 'unpaid',
+    step: (value) => BOOKING_STEPS.includes(value),
+    pkg: (value) => value.length <= 40,
     period: isPeriodKey,
     from: isIsoDate,
     to: isIsoDate,
@@ -821,6 +986,7 @@ const periodKey = computed<PeriodKey>({
   },
 });
 
+const unpaidOnly = computed(() => filters.payment === 'unpaid');
 const showVoided = computed(() => filters.voided === '1');
 const showClosed = computed(() => filters.closed === '1');
 const stacked = useMediaQuery('(max-width: 860px)');
@@ -836,40 +1002,47 @@ const searched = computed(() => {
   });
 });
 
-const voidedInScope = computed(() => searched.value.filter((b) => b.voided).length);
-const closedInScope = computed(() => searched.value.filter((b) => b.closed && !b.voided).length);
-const pool = computed(() => searched.value.filter((b) => (b.voided ? showVoided.value : b.closed ? showClosed.value : true)));
+/** The bookings in the period, search and package chosen, whatever their state. */
+const scoped = computed(() => searched.value.filter((b) => !filters.pkg || b.packageId === filters.pkg));
+
+// What the list's menu offers to show: only the voided, cancelled and rebooked bookings the other
+// filters would let through, so its number is what appears when it is picked.
+const voidedInScope = computed(() => scoped.value.filter((b) => b.voided).length);
+const closedInScope = computed(() => scoped.value.filter((b) => b.closed && !b.voided).length);
+
+// Every package in the system, plus the one in the address if it is not listed (say, an old link).
+const packageOptions = computed(() => {
+  const options = packages.value.map((p) => ({ id: p.id, label: p.packageName }));
+  if (filters.pkg && !options.some((o) => o.id === filters.pkg)) {
+    const known = bookings.value.find((b) => b.packageId === filters.pkg);
+    options.push({ id: filters.pkg, label: known?.package || filters.pkg });
+  }
+  return options;
+});
+
+/** The bookings in the period, search and package chosen: cancelled, rebooked and voided ones only when asked for. */
+const pool = computed(() => scoped.value.filter((b) => (b.voided ? showVoided.value : b.closed ? showClosed.value : true)));
 
 function isUnpaid(b: Booking): boolean {
   return isCounted(b) && b.paymentStatus !== 'Paid';
 }
 
-function paymentMatches(b: Booking, key: string): boolean {
-  switch (key) {
-    case 'all':
-      return true;
-    case 'unpaid':
-      return isUnpaid(b);
-    case 'paid':
-      return b.paymentStatus === 'Paid';
-    case 'partially-paid':
-      return b.paymentStatus === 'Partially Paid';
-    case 'pending':
-      return b.paymentStatus === 'Pending';
-    default:
-      return true;
-  }
-}
-
-const paymentCounts = computed(() => {
-  const counts: Record<string, number> = {};
-  for (const option of paymentOptions) {
-    counts[option.key] = pool.value.filter((b) => paymentMatches(b, option.key)).length;
-  }
-  return counts;
+// Where the revenue on show stands, step by step. Shares are worked out before the step filter, so
+// picking a step does not make it 100%. Every step keeps its card, in order, so the row never shifts;
+// one with no bookings on show reads ₱0.
+const stepTotals = computed(() => {
+  const counted = pool.value.filter((b) => isCounted(b) && (!unpaidOnly.value || isUnpaid(b)));
+  const sum = counted.reduce((total, b) => total + b.grossRevenue, 0);
+  return BOOKING_STEPS.map((step) => {
+    const items = counted.filter((b) => b.bookingStatus === step);
+    const revenue = items.reduce((total, b) => total + b.grossRevenue, 0);
+    return { step, label: stateLabel(step), count: items.length, revenue, share: sum > 0 ? Math.round((revenue / sum) * 100) : 0 };
+  });
 });
 
-const matching = computed(() => pool.value.filter((b) => paymentMatches(b, filters.payment)));
+const matching = computed(() =>
+  pool.value.filter((b) => (!filters.step || b.bookingStatus === filters.step) && (!unpaidOnly.value || isUnpaid(b))),
+);
 
 // Revenue is gross booking revenue with voided, cancelled and rebooked bookings left out, the same
 // figure Home and Reports use. They can be listed, but they never count.
@@ -880,6 +1053,8 @@ const activeRevenue = computed(() => active.value.reduce((sum, b) => sum + b.gro
 // the bookings' value, not the balance still owed.
 const unpaidInView = computed(() => active.value.filter(isUnpaid));
 const unpaidValue = computed(() => unpaidInView.value.reduce((sum, b) => sum + b.grossRevenue, 0));
+/** Cancelled, rebooked or voided bookings on the list (when asked for); they never count towards a total. */
+const notCounted = computed(() => matching.value.length - active.value.length);
 
 // This month's bookings so far, only those that count, for the forecast band.
 const activeThisMonth = computed(() => {
@@ -910,6 +1085,7 @@ interface MonthTotals {
   count: number;
   passengers: number;
   revenue: number;
+  unpaid: number;
 }
 
 function totalsOf(items: Booking[]): MonthTotals {
@@ -918,29 +1094,101 @@ function totalsOf(items: Booking[]): MonthTotals {
     count: counted.length,
     passengers: counted.reduce((sum, b) => sum + b.y, 0),
     revenue: counted.reduce((sum, b) => sum + b.grossRevenue, 0),
+    unpaid: counted.filter(isUnpaid).length,
   };
 }
 
+// In date order every month is listed, since months start folded to one line each;
+// sorted any other way, the list is one run of bookings shown fifty at a time.
 const sections = computed(() =>
   byDate.value
-    ? monthSections(visible.value, sorted.value, (b) => b.ds, totalsOf)
+    ? monthSections(sorted.value, sorted.value, (b) => b.ds, totalsOf)
     : singleSection<Booking, MonthTotals>(visible.value),
 );
 
-const isFiltered = computed(
-  () => filters.q.trim() !== '' || filters.payment !== 'all' || periodKey.value !== 'all' || showVoided.value || showClosed.value,
+// ----- Folding months (kept for this visit only) -----
+
+// A year of months at a time; the rest are a click away, so a long history stays a short list.
+const MONTH_PAGE = 12;
+const monthLimit = ref(MONTH_PAGE);
+const listedSections = computed(() => (byDate.value ? sections.value.slice(0, monthLimit.value) : sections.value));
+
+/** What the user chose for a month: open (true) or folded (false). A month with no choice follows `autoOpen`. */
+const monthChoices = reactive(new Map<string, boolean>());
+const allMonths = computed(() => (byDate.value ? monthKeys(sorted.value, (b) => b.ds) : []));
+
+// Months start folded, as a list of one line each. A short list, a search or a single month opens,
+// since folding would only hide the few bookings being looked for.
+const autoOpen = computed(
+  () =>
+    allMonths.value.length <= 1 ||
+    matching.value.length <= 12 ||
+    (filters.q.trim() !== '' && matching.value.length <= PAGE),
 );
 
-const scopeText = computed(() => {
-  const parts = [range.value ? describeRange(range.value) : 'All dates'];
-  const term = filters.q.trim();
-  if (term) parts.push(`matching “${term}”`);
-  const listedVoided = matching.value.filter((b) => b.voided).length;
-  const listedClosed = matching.value.length - active.value.length - listedVoided;
-  if (listedClosed > 0) parts.push(`${listedClosed} cancelled or rebooked listed, not counted`);
-  if (listedVoided > 0) parts.push(`${listedVoided} voided listed, not counted`);
-  return parts.join(' · ');
-});
+function isOpen(key: string): boolean {
+  return monthChoices.get(key) ?? autoOpen.value;
+}
+
+/** Whether a section's bookings are on show; a list not in date order has no months to fold. */
+function monthShown(section: { key: string; label: string | null }): boolean {
+  return !section.label || isOpen(section.key);
+}
+
+const anyOpen = computed(() => allMonths.value.some((key) => isOpen(key)));
+const anyFolded = computed(() => allMonths.value.some((key) => !isOpen(key)));
+
+function toggleMonth(key: string) {
+  monthChoices.set(key, !isOpen(key));
+}
+
+function foldAll() {
+  for (const key of allMonths.value) monthChoices.set(key, false);
+}
+
+function openAll() {
+  for (const key of allMonths.value) monthChoices.set(key, true);
+}
+
+// A new search or filter starts again from the default, so nothing found sits in a month folded earlier.
+watch(
+  () => [filters.q, filters.period, filters.from, filters.to, filters.step, filters.pkg, filters.payment, filters.closed, filters.voided],
+  () => {
+    monthChoices.clear();
+    monthLimit.value = MONTH_PAGE;
+  },
+);
+
+function countLabel(n: number): string {
+  return `${count(n)} ${n === 1 ? 'booking' : 'bookings'}`;
+}
+
+/** Passengers in full where there is room; phones say "pax", as a booking's own line does. */
+function paxLabel(n: number): string {
+  return stacked.value ? `${count(n)} pax` : `${count(n)} ${n === 1 ? 'passenger' : 'passengers'}`;
+}
+
+/**
+ * The bookings the list can show: cancelled, rebooked and voided ones only when asked for. Their first
+ * and last dates bound the dates that can be picked, and say where the latest booking is when a period
+ * is empty.
+ */
+const listable = computed(() => bookings.value.filter((b) => (b.voided ? showVoided.value : b.closed ? showClosed.value : true)));
+const earliestDate = computed(() => listable.value.reduce((min, b) => (!min || b.ds < min ? b.ds : min), ''));
+const latestDate = computed(() => listable.value.reduce((max, b) => (b.ds > max ? b.ds : max), ''));
+
+const isFiltered = computed(
+  () =>
+    filters.q.trim() !== '' ||
+    periodKey.value !== 'all' ||
+    filters.step !== '' ||
+    filters.pkg !== '' ||
+    unpaidOnly.value ||
+    showVoided.value ||
+    showClosed.value,
+);
+
+const sortLabel = computed(() => sortOptions.find((option) => option.key === filters.sort)?.label ?? 'Newest first');
 
 function sortBy(field: string) {
   filters.sort = nextSort(filters.sort, field, firstDirection[field] ?? 'asc');
@@ -948,10 +1196,36 @@ function sortBy(field: string) {
 
 function clearFilters() {
   filters.q = '';
-  filters.payment = 'all';
+  filters.payment = '';
+  filters.step = '';
+  filters.pkg = '';
   periodKey.value = 'all';
   filters.closed = '';
   filters.voided = '';
+}
+
+// A named period can hold no bookings at all while the records stop earlier, as a quiet month does.
+// The empty list then says so, and offers the latest month that has any.
+const periodEmpty = computed(
+  () =>
+    range.value !== null &&
+    latestDate.value !== '' &&
+    !listable.value.some((b) => inRange(b.ds, range.value)),
+);
+
+const latestMonthTitle = computed(() => (latestDate.value ? monthTitle(monthKey(latestDate.value)) : ''));
+
+function showLatestMonth() {
+  const month = monthOf(latestDate.value);
+  if (!month) return;
+  const named = matchingPeriod(month, businessToday.value);
+  if (named) {
+    periodKey.value = named;
+    return;
+  }
+  filters.period = 'custom';
+  filters.from = month.from;
+  filters.to = month.to;
 }
 
 function dateLabel(ds: string): string {
@@ -978,7 +1252,9 @@ const selecting = ref(false);
 const bulkBusy = ref<'' | 'paid' | 'confirm'>('');
 let lastChecked: string | null = null;
 
-const selectableShown = computed(() => visible.value.filter(isCounted));
+/** The bookings on show, in the order shown: folded months hide theirs. */
+const shownRows = computed(() => listedSections.value.flatMap((section) => (monthShown(section) ? section.items : [])));
+const selectableShown = computed(() => shownRows.value.filter(isCounted));
 const allShownSelected = computed(() => selectableShown.value.length > 0 && selectableShown.value.every((b) => selected.has(b.id)));
 const someShownSelected = computed(() => selectableShown.value.some((b) => selected.has(b.id)));
 const selectedBookings = computed(() => bookings.value.filter((b) => selected.has(b.id) && isCounted(b)));
@@ -999,7 +1275,7 @@ function toggle(b: Booking) {
 
 /** Shift-click selects every booking between the last one ticked and this one. */
 function onCheck(b: Booking, event: MouseEvent) {
-  const order = visible.value;
+  const order = shownRows.value;
   const from = lastChecked ? order.findIndex((item) => item.id === lastChecked) : -1;
   const to = order.findIndex((item) => item.id === b.id);
   if (event.shiftKey && from >= 0 && to >= 0) {
@@ -2124,9 +2400,54 @@ watch(() => route.query.open, (value) => {
   outline-offset: 1px;
 }
 
+/* The columns keep their widths whatever is on show, so opening or folding a month, sorting, or
+   changing the period or filters never shifts them. Each fixed width fits the widest thing its column
+   holds: a date (a list not in months puts the year under it), three digits under "Pax", a month's
+   revenue in the millions, "Partially paid" or "12 unpaid", "Confirmed". Client and Trip share the
+   rest, and never get narrower than their longest single word ("Southbound") or than a folded month's
+   line, so a name breaks between words, not inside one: on a narrower screen the table scrolls
+   sideways first. */
+.bookings-table {
+  table-layout: fixed;
+  min-width: 740px;
+}
+
+.col-select {
+  width: 40px;
+}
+
+.col-date {
+  width: 76px;
+}
+
+.col-pax {
+  width: 66px;
+}
+
+.col-revenue {
+  width: 112px;
+}
+
+.col-payment {
+  width: 116px;
+}
+
+.col-status {
+  width: 104px;
+}
+
+.bookings-table .row-open {
+  overflow-wrap: break-word;
+}
+
+/* A booking number stays whole: "BKG-2590", never "BKG-" over "2590". */
+.row-id {
+  white-space: nowrap;
+}
+
 .trip-name {
   display: block;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
   color: var(--color-text-primary);
 }
 
