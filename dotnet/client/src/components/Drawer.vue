@@ -18,8 +18,12 @@
       :aria-label="title"
       tabindex="-1"
     >
-      <header class="slide-drawer-header">
-        <h2 class="slide-drawer-title">{{ title }}</h2>
+      <header class="slide-drawer-header" :class="{ 'has-subtitle': subtitle !== '' }">
+        <slot name="lead" />
+        <div class="slide-drawer-heading">
+          <h2 class="slide-drawer-title"><slot name="heading">{{ heading || title }}</slot></h2>
+          <p v-if="subtitle" class="slide-drawer-subtitle">{{ subtitle }}</p>
+        </div>
         <button class="slide-drawer-close" type="button" aria-label="Close panel" @click="requestClose">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M6 6l12 12M18 6L6 18" />
@@ -57,8 +61,15 @@ import { useModalFocus } from '../composables/useModalFocus';
  * A side panel for a record or a form. With `dirty` set, every way out (the close button,
  * Esc, the backdrop, Cancel through the footer's `requestClose`, leaving the page, reloading)
  * asks before throwing the changes away.
+ *
+ * `title` names the panel for screen readers and is its heading unless `heading` is given: a record
+ * panel names itself by its code ("Booking BKG-2599") but shows the record's own name, with the code
+ * and what it belongs to in `subtitle`. The `lead` slot puts a picture before the heading.
  */
-const props = withDefaults(defineProps<{ open: boolean; title: string; dirty?: boolean }>(), { dirty: false });
+const props = withDefaults(
+  defineProps<{ open: boolean; title: string; heading?: string; subtitle?: string; dirty?: boolean }>(),
+  { heading: '', subtitle: '', dirty: false },
+);
 const emit = defineEmits<{ close: [] }>();
 
 const router = useRouter();
@@ -177,10 +188,20 @@ defineExpose({ requestClose });
 .slide-drawer-header {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--space-4);
+  gap: var(--space-3);
   padding: var(--space-5) var(--space-6);
   border-bottom: 1px solid var(--color-border);
+}
+
+/* With a line under the heading, the picture and the close button line up with the heading's top. */
+.slide-drawer-header.has-subtitle {
+  align-items: flex-start;
+  padding-block: 18px 16px;
+}
+
+.slide-drawer-heading {
+  flex: 1;
+  min-width: 0;
 }
 
 .slide-drawer-title {
@@ -188,8 +209,19 @@ defineExpose({ requestClose });
   font-optical-sizing: auto;
   font-size: 20px;
   font-weight: 560;
+  line-height: 1.3;
   letter-spacing: -0.005em;
   color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.slide-drawer-subtitle {
+  margin-top: 2px;
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+  line-height: 1.45;
+  font-variant-numeric: lining-nums tabular-nums;
+  overflow-wrap: anywhere;
 }
 
 .slide-drawer-close {
@@ -198,6 +230,7 @@ defineExpose({ requestClose });
   width: 32px;
   height: 32px;
   flex: none;
+  margin-right: -6px;
   border: none;
   border-radius: var(--radius-md);
   background: transparent;
@@ -267,13 +300,23 @@ defineExpose({ requestClose });
   transform: translateX(100%);
 }
 
-/* On phones the panel is the whole screen, so it needs no edge or shadow. */
+/* On phones the panel is the whole screen, so it needs no edge or shadow. It spans the window from
+   edge to edge rather than 100vw, which counts a scrollbar's width too and would push it off the left. */
 @media (max-width: 640px) {
   .slide-drawer {
-    width: 100vw;
-    max-width: 100vw;
+    left: 0;
+    width: auto;
+    max-width: none;
     border-left: none;
     box-shadow: none;
+  }
+
+  .slide-drawer-header {
+    padding-inline: var(--space-4);
+  }
+
+  .slide-drawer-body {
+    padding: var(--space-5) var(--space-4);
   }
 
   .slide-drawer-footer {

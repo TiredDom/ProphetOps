@@ -1,13 +1,5 @@
 <template>
   <AppShell title="Expenses">
-    <template #actions>
-      <ActionMenu v-if="!loading && expenses.length === 0" :items="menuItems" />
-      <button class="primary-button" type="button" aria-keyshortcuts="N" @click="openForm">
-        <UiIcon name="plus" />
-        Add expense
-      </button>
-    </template>
-
     <section class="dss-page">
       <ExpenseDetail
         :open="detailOpen"
@@ -123,13 +115,13 @@
         </template>
       </Drawer>
 
+      <!-- The forecast in one place: a folded navy line, opening to the spending advice and, under it,
+           what the coming months could leave after costs. -->
       <SpendingGuide
         v-if="!loading && expenses.length"
         :active-from="periodKey === 'custom' ? filters.from : ''"
         @show-month="showMonth"
       />
-
-      <CostScenario v-if="!loading && expenses.length" />
 
       <div v-if="loading" class="content-panel">
         <Skeleton :rows="8" />
@@ -146,130 +138,178 @@
         message="Record your first operating cost to see where the money goes."
       >
         <template #action>
-          <button class="primary-button" type="button" @click="openForm">Add expense</button>
+          <button class="primary-button" type="button" aria-keyshortcuts="N" @click="openForm">Add expense</button>
         </template>
       </EmptyState>
 
-      <section v-else class="content-panel records-panel" aria-label="Expenses">
-        <div class="records-tools">
-          <SearchField v-model="filters.q" placeholder="Search category, package, notes or ID" />
+      <section v-else class="content-panel ledger" aria-label="Expenses">
+        <!-- 1. Find: search, the period and the list's options, in one row -->
+        <div class="ledger-tools">
+          <SearchField v-model="filters.q" placeholder="Search expenses" />
           <PeriodSelect
             v-model:period="periodKey"
             v-model:from="filters.from"
             v-model:to="filters.to"
             :today="businessToday"
+            :earliest="earliestDate"
+            :latest="latestDate"
+            custom-dates-only
           />
-          <button
-            type="button"
-            class="filter-chip"
-            :aria-pressed="pendingOnly"
-            @click="filters.pending = pendingOnly ? '' : '1'"
-          >
-            Pending
-            <span class="chip-count">{{ count(pendingInScope) }}</span>
-          </button>
-          <button
-            v-if="voidedInScope > 0"
-            type="button"
-            class="filter-chip"
-            :aria-pressed="showVoided"
-            @click="filters.voided = showVoided ? '' : '1'"
-          >
-            Show voided
-            <span class="chip-count">{{ count(voidedInScope) }}</span>
-          </button>
-          <label v-if="stacked" class="records-sort">
-            <span class="visually-hidden">Sort expenses</span>
-            <select v-model="filters.sort">
-              <option v-for="option in sortOptions" :key="option.key" :value="option.key">{{ option.label }}</option>
-            </select>
-          </label>
-          <ActionMenu compact label="List options" :items="menuItems" />
+          <!-- Phones have no column headings to sort by, so the order is a small picker beside the search. -->
+          <span v-if="stacked" class="ledger-tools-end">
+            <button v-if="selecting" class="table-link" type="button" @click="toggleSelecting">
+              Done<span class="visually-hidden"> selecting</span>
+            </button>
+            <label class="records-sort ledger-sort" :title="`Order: ${sortLabel}`">
+              <span class="visually-hidden">Sort expenses</span>
+              <UiIcon name="sort" />
+              <select v-model="filters.sort">
+                <option v-for="option in sortOptions" :key="option.key" :value="option.key">{{ option.label }}</option>
+              </select>
+            </label>
+          </span>
+          <ListActions :items="menuItems" add-label="Add expense" @add="openForm" />
         </div>
 
-        <div v-if="categoryTotals.length" class="category-split">
-          <div class="category-bar" role="img" :aria-label="categoryDescription">
-            <span
-              v-for="c in categoryTotals"
-              :key="c.category"
-              class="category-bar-part"
-              :class="{ dim: filters.category !== '' && filters.category !== c.category }"
-              :style="{ flexGrow: c.total, background: c.color }"
-            ></span>
+        <!-- 2. What the expenses on show add up to, and where that money went. Both follow every filter
+             above. Each figure has its own action as a button, and the category cards are the category
+             filter. Every part keeps its size whatever the filters, so nothing jumps. In each tile the
+             action comes last, so a screen reader says the figure before the button that changes it;
+             the grid still shows the button beside the label. -->
+        <div class="ledger-summary">
+          <div class="ledger-stats" aria-live="polite">
+            <div class="ledger-stat">
+              <span class="ledger-stat-label">Total spent</span>
+              <strong class="ledger-stat-figure">{{ peso(activeTotal) }}</strong>
+              <span class="ledger-stat-note">
+                {{ countLabel(active.length) }}<template v-if="voidedListed"> · {{ voidedListed }} voided, not counted</template>
+              </span>
+              <span class="ledger-stat-action">
+                <button v-if="isFiltered" class="ledger-chip" type="button" @click="clearFilters">
+                  <UiIcon name="close" />Clear filters
+                </button>
+              </span>
+            </div>
+            <div class="ledger-stat" :class="{ 'is-active': pendingOnly }">
+              <span class="ledger-stat-label">Still owed</span>
+              <strong class="ledger-stat-figure">{{ peso(activePendingTotal) }}</strong>
+              <span class="ledger-stat-note">
+                <span v-if="activePending.length" class="record-badge status-pending">
+                  {{ count(activePending.length) }} pending
+                </span>
+                <span v-else-if="active.length" class="record-badge status-paid">All paid</span>
+                <template v-else>Nothing pending</template>
+              </span>
+              <span class="ledger-stat-action">
+                <button v-if="pendingOnly" class="ledger-chip" type="button" @click="filters.pending = ''">
+                  <UiIcon name="close" />Show all
+                </button>
+                <button
+                  v-else-if="activePending.length"
+                  class="ledger-chip is-accent"
+                  type="button"
+                  @click="filters.pending = '1'"
+                >
+                  <UiIcon name="clock" />Show pending
+                </button>
+              </span>
+            </div>
           </div>
-          <div class="category-chips" role="group" aria-label="Filter by category">
-            <button
-              type="button"
-              class="filter-chip"
-              :aria-pressed="filters.category === ''"
-              @click="filters.category = ''"
-            >
-              All categories
-            </button>
+
+          <div v-if="categoryTotals.length" class="ledger-split" role="group" aria-label="Spending by category">
             <button
               v-for="c in categoryTotals"
               :key="c.category"
               type="button"
-              class="filter-chip category-chip"
+              class="split-card"
+              :class="{ 'is-dim': filters.category !== '' && filters.category !== c.category, 'is-zero': c.total === 0 }"
               :aria-pressed="filters.category === c.category"
+              :disabled="c.total === 0 && filters.category !== c.category"
+              :title="
+                filters.category === c.category
+                  ? `Showing ${c.category} only. Click again for every category.`
+                  : `${c.category}: ${peso(c.total)}, ${c.share}% of the spending shown`
+              "
               @click="filters.category = filters.category === c.category ? '' : c.category"
             >
-              <span class="category-swatch" :style="{ background: c.color }" aria-hidden="true"></span>
-              {{ c.category }}
-              <span class="category-amount">{{ pesoCompact(c.total) }}</span>
-              <span class="chip-count">{{ c.share }}%</span>
+              <span class="split-name">{{ c.category }}</span>
+              <span class="split-share">
+                <UiIcon v-if="filters.category === c.category" name="close" class="split-clear" />
+                <template v-else>{{ c.total > 0 && c.share === 0 ? '<1' : c.share }}%</template>
+              </span>
+              <span class="split-amount">{{ pesoCompact(c.total) }}</span>
+              <span class="split-track" aria-hidden="true">
+                <span class="split-fill" :style="{ width: `${c.share}%` }"></span>
+              </span>
             </button>
           </div>
         </div>
 
-        <p class="records-summary" aria-live="polite">
-          <span class="summary-figure"><strong>{{ count(active.length) }}</strong> {{ active.length === 1 ? 'expense' : 'expenses' }}</span>
-          <span class="summary-figure"><strong>{{ peso(activeTotal) }}</strong> total</span>
-          <span v-if="activePending.length" class="summary-figure tone-warning">
-            <strong>{{ peso(activePendingTotal) }}</strong> still owed on {{ activePending.length }} pending
-          </span>
-          <span class="summary-scope">{{ scopeText }}</span>
-          <button v-if="isFiltered" class="table-link" type="button" @click="clearFilters">Clear filters</button>
-          <button v-if="stacked" class="table-link" type="button" @click="toggleSelecting">
-            {{ selecting ? 'Done' : 'Select' }}<span class="visually-hidden"> expenses</span>
-          </button>
-        </p>
-
+        <!-- 4. The expenses, a month at a time. Months start folded to one line each: the month, how
+             many expenses, any still pending, and the month's total. -->
         <template v-if="matching.length">
-          <ul v-if="stacked" class="record-list">
-            <template v-for="section in sections" :key="section.key">
-              <li v-if="section.label && section.summary" class="record-list-month">
-                <span>{{ section.label }}</span>
-                <span>{{ count(section.summary.count) }} {{ section.summary.count === 1 ? 'expense' : 'expenses' }} · {{ peso(section.summary.total) }}</span>
-              </li>
-              <li v-for="e in section.items" :key="e.id">
-                <button
-                  class="record-item"
-                  :class="{ 'is-voided': e.voided, selectable: selecting, 'is-selected': selected.has(e.id) }"
-                  type="button"
-                  :aria-pressed="selecting ? selected.has(e.id) : undefined"
-                  :disabled="selecting && e.voided"
-                  @click="selecting ? toggle(e) : openDetail(e)"
-                >
-                  <span v-if="selecting" class="record-check" aria-hidden="true">
-                    <UiIcon v-if="selected.has(e.id)" name="check" :stroke-width="2.6" />
+          <div v-if="stacked" class="ledger-months">
+            <section
+              v-for="section in listedSections"
+              :key="section.key"
+              class="ledger-month"
+              :class="{ 'is-open': monthShown(section) }"
+            >
+              <button
+                v-if="section.label && section.summary"
+                type="button"
+                class="month-bar"
+                :aria-expanded="monthShown(section)"
+                @click="toggleMonth(section.key)"
+              >
+                <UiIcon name="chevron-right" class="month-bar-chevron" />
+                <span class="month-bar-text">
+                  <span class="month-bar-name">{{ section.label }}</span>
+                  <span class="month-bar-meta">
+                    {{ countLabel(section.summary.count) }}<template v-if="section.summary.pending"> · <span class="tone-pending">{{ section.summary.pending }} pending</span></template>
                   </span>
-                  <span class="record-item-top">
-                    <span class="record-item-title">{{ e.category }}</span>
-                    <span class="record-item-figure">{{ peso(e.amount) }}</span>
-                  </span>
-                  <span v-if="e.relatedPackage || e.notes" class="record-item-sub">{{ e.relatedPackage || e.notes }}</span>
-                  <span class="record-item-meta">
-                    <span>{{ dateLabel(e.date) }} · {{ e.id }}<template v-if="e.voided"> · Voided</template></span>
-                    <span class="record-badge" :class="badge(e.paymentStatus)">{{ stateLabel(e.paymentStatus) }}</span>
-                  </span>
-                </button>
-              </li>
-            </template>
-          </ul>
+                </span>
+                <span class="month-bar-total"><span class="visually-hidden">Total </span>{{ peso(section.summary.total) }}</span>
+              </button>
+              <ul v-if="monthShown(section)" class="record-list">
+                <li v-for="e in section.items" :key="e.id">
+                  <button
+                    class="record-item"
+                    :class="{ 'is-voided': e.voided, selectable: selecting, 'is-selected': selected.has(e.id) }"
+                    type="button"
+                    :aria-pressed="selecting ? selected.has(e.id) : undefined"
+                    :disabled="selecting && e.voided"
+                    @click="selecting ? toggle(e) : openDetail(e)"
+                  >
+                    <span v-if="selecting" class="record-check" aria-hidden="true">
+                      <UiIcon v-if="selected.has(e.id)" name="check" :stroke-width="2.6" />
+                    </span>
+                    <span class="record-item-top">
+                      <span class="record-item-title">{{ e.category }}</span>
+                      <span class="record-item-figure">{{ peso(e.amount) }}</span>
+                    </span>
+                    <span v-if="e.relatedPackage || e.notes" class="record-item-sub">{{ e.relatedPackage || e.notes }}</span>
+                    <span class="record-item-meta">
+                      <span>{{ dateLabel(e.date) }} · {{ e.id }}<template v-if="e.voided"> · Voided</template></span>
+                      <span class="record-badge" :class="badge(e.paymentStatus)">{{ stateLabel(e.paymentStatus) }}</span>
+                    </span>
+                  </button>
+                </li>
+              </ul>
+            </section>
+          </div>
 
           <div v-else class="dss-table-frame">
             <table class="dss-table records-table expenses-table">
+              <colgroup>
+                <col class="col-select" />
+                <col class="col-date" />
+                <col class="col-expense" />
+                <col class="col-related" />
+                <col class="col-notes" />
+                <col class="col-amount" />
+                <col class="col-payment" />
+              </colgroup>
               <thead>
                 <tr>
                   <th scope="col" class="select-cell">
@@ -290,50 +330,78 @@
                   <th scope="col">Payment</th>
                 </tr>
               </thead>
-              <tbody v-for="section in sections" :key="section.key">
-                <tr v-if="section.label && section.summary" class="month-row">
+              <tbody
+                v-for="section in listedSections"
+                :key="section.key"
+                :class="{ 'is-open': monthShown(section), 'is-month': !!section.label }"
+              >
+                <tr v-if="section.label && section.summary" class="month-bar-row" @click="toggleMonth(section.key)">
                   <th scope="rowgroup" colspan="5">
-                    {{ section.label }}
-                    <span class="month-count">· {{ count(section.summary.count) }} {{ section.summary.count === 1 ? 'expense' : 'expenses' }}</span>
-                  </th>
-                  <td class="num">{{ peso(section.summary.total) }}</td>
-                  <td>
-                    <span v-if="section.summary.pending" class="month-count">{{ section.summary.pending }} pending</span>
-                  </td>
-                </tr>
-                <tr
-                  v-for="e in section.items"
-                  :key="e.id"
-                  class="record-row"
-                  :class="{ 'is-voided': e.voided, 'is-selected': selected.has(e.id) }"
-                  @click="openDetail(e)"
-                >
-                  <td class="select-cell" @click.stop>
-                    <input
-                      type="checkbox"
-                      :checked="selected.has(e.id)"
-                      :disabled="e.voided"
-                      :aria-label="`Select expense ${e.id}, ${e.category}, ${peso(e.amount)}`"
-                      @click="onCheck(e, $event)"
-                    />
-                  </td>
-                  <td class="cell-date">{{ dateLabel(e.date) }}</td>
-                  <td>
-                    <button class="row-open" type="button" @click.stop="openDetail(e)">{{ e.category }}</button>
-                    <span class="row-subtext">
-                      {{ e.id }}<span v-if="e.voided" class="voided-tag" :title="e.voidReason ?? ''">Voided</span>
+                    <span class="month-bar-lead">
+                      <button
+                        type="button"
+                        class="month-bar-toggle"
+                        :aria-expanded="monthShown(section)"
+                        @click.stop="toggleMonth(section.key)"
+                      >
+                        <UiIcon name="chevron-right" class="month-bar-chevron" />
+                        <span class="month-bar-name">{{ section.label }}</span>
+                      </button>
+                      <span class="count-badge">{{ countLabel(section.summary.count) }}</span>
                     </span>
+                  </th>
+                  <td class="num month-bar-total"><span class="month-bar-label">Total</span> {{ peso(section.summary.total) }}</td>
+                  <td>
+                    <span v-if="section.summary.pending" class="record-badge status-pending">{{ section.summary.pending }} pending</span>
                   </td>
-                  <td class="related-cell">{{ e.relatedPackage || '—' }}</td>
-                  <td class="notes-cell" :title="e.notes ?? ''">{{ e.notes || '—' }}</td>
-                  <td class="num"><strong>{{ peso(e.amount) }}</strong></td>
-                  <td><span class="record-badge" :class="badge(e.paymentStatus)">{{ stateLabel(e.paymentStatus) }}</span></td>
                 </tr>
+                <template v-if="monthShown(section)">
+                  <tr
+                    v-for="e in section.items"
+                    :key="e.id"
+                    class="record-row"
+                    :class="{ 'is-voided': e.voided, 'is-selected': selected.has(e.id) }"
+                    @click="openDetail(e)"
+                  >
+                    <td class="select-cell" @click.stop>
+                      <input
+                        type="checkbox"
+                        :checked="selected.has(e.id)"
+                        :disabled="e.voided"
+                        :aria-label="`Select expense ${e.id}, ${e.category}, ${peso(e.amount)}`"
+                        @click="onCheck(e, $event)"
+                      />
+                    </td>
+                    <td class="cell-date">
+                      {{ formatDay(e.date) }}<span v-if="!byDate" class="row-subtext">{{ e.date.slice(0, 4) }}</span>
+                    </td>
+                    <td>
+                      <button class="row-open" type="button" @click.stop="openDetail(e)">{{ e.category }}</button>
+                      <span class="row-subtext">
+                        {{ e.id }}<span v-if="e.voided" class="voided-tag" :title="e.voidReason ?? ''">Voided</span>
+                      </span>
+                    </td>
+                    <td class="related-cell">{{ e.relatedPackage || '—' }}</td>
+                    <td class="notes-cell" :title="e.notes ?? ''"><span class="notes-line">{{ e.notes || '—' }}</span></td>
+                    <td class="num"><strong>{{ peso(e.amount) }}</strong></td>
+                    <td><span class="record-badge" :class="badge(e.paymentStatus)">{{ stateLabel(e.paymentStatus) }}</span></td>
+                  </tr>
+                </template>
               </tbody>
             </table>
           </div>
 
           <ListFooter
+            v-if="byDate"
+            :shown="listedSections.length"
+            :total="sections.length"
+            :page-size="MONTH_PAGE"
+            noun="months"
+            @more="monthLimit += MONTH_PAGE"
+            @all="monthLimit = sections.length"
+          />
+          <ListFooter
+            v-else
             :shown="shown"
             :total="total"
             :page-size="PAGE"
@@ -355,10 +423,26 @@
           </SelectionBar>
         </template>
 
+        <!-- Nothing to list. A period with no expenses at all says so and where the latest ones are,
+             so an empty "This month" does not look like a fault. -->
         <div v-else class="records-empty">
-          <strong>No expenses match</strong>
-          <span>Try a different search, category or period.</span>
-          <button class="table-link" type="button" @click="clearFilters">Clear filters</button>
+          <template v-if="periodEmpty">
+            <strong>Nothing recorded for {{ describeRange(range) }}</strong>
+            <span>The latest expense is from {{ formatDate(latestDate) }}.</span>
+            <span class="records-empty-actions">
+              <button class="ledger-chip is-accent" type="button" @click="showLatestMonth">
+                <UiIcon name="calendar" />Show {{ latestMonthTitle }}
+              </button>
+              <button class="ledger-chip" type="button" @click="periodKey = 'all'">Show any time</button>
+            </span>
+          </template>
+          <template v-else>
+            <strong>No expenses match</strong>
+            <span>Try a different search, category or period.</span>
+            <span class="records-empty-actions">
+              <button class="ledger-chip" type="button" @click="clearFilters"><UiIcon name="close" />Clear filters</button>
+            </span>
+          </template>
         </div>
       </section>
     </section>
@@ -375,7 +459,8 @@ import EmptyState from '../components/EmptyState.vue';
 import SearchField from '../components/SearchField.vue';
 import ListFooter from '../components/ListFooter.vue';
 import SelectionBar from '../components/SelectionBar.vue';
-import ActionMenu, { type ActionMenuItem } from '../components/ActionMenu.vue';
+import type { ActionMenuItem } from '../components/ActionMenu.vue';
+import ListActions from '../components/ListActions.vue';
 import PeriodSelect from '../components/PeriodSelect.vue';
 import SortHeader from '../components/SortHeader.vue';
 import UiIcon from '../components/UiIcon.vue';
@@ -384,7 +469,6 @@ import FormField from '../components/FormField.vue';
 import FormProblems from '../components/FormProblems.vue';
 import ExpenseDetail, { type ExpenseBusy } from '../components/ExpenseDetail.vue';
 import SpendingGuide from '../components/forecast/SpendingGuide.vue';
-import CostScenario from '../components/forecast/CostScenario.vue';
 import { usePaged } from '../composables/usePaged';
 import { undoAction, useToast } from '../composables/useToast';
 import { useMediaQuery } from '../composables/useMediaQuery';
@@ -395,16 +479,26 @@ import { useAuth } from '../stores/auth';
 import { canAccess } from '../nav';
 import { api, ApiError, type ExpenseRow, type ExpenseInput } from '../api';
 import { count, peso, pesoCompact, stateLabel } from '../format';
-import { describeRange, formatDate, formatDay, inRange, isIsoDate, isPeriodKey, resolvePeriod, type PeriodKey } from '../periods';
-import { monthSections, nextSort, singleSection, sortParts, type SortDirection } from '../listing';
+import {
+  describeRange,
+  formatDate,
+  formatDay,
+  inRange,
+  isIsoDate,
+  isPeriodKey,
+  matchingPeriod,
+  monthKey,
+  monthOf,
+  monthTitle,
+  resolvePeriod,
+  type PeriodKey,
+} from '../periods';
+import { monthKeys, monthSections, nextSort, singleSection, sortParts, type SortDirection } from '../listing';
 import { isAfter, nextCode, suggestions } from '../records';
 import { rememberRecent } from '../recents';
 
 const PAGE = 50;
 const CATEGORIES = ['Tour operations', 'Marketing', 'Seasonal cost', 'Overhead'];
-// One navy family, darkest for the first category, so the split reads as shares of one whole.
-const CATEGORY_COLORS = ['var(--color-series-1)', 'var(--color-series-2)', 'var(--color-series-3)', 'var(--color-series-4)'];
-const OTHER_COLOR = 'var(--color-series-other)';
 
 const toast = useToast();
 const route = useRoute();
@@ -478,14 +572,34 @@ const exportHref = computed(() => {
 });
 
 // Export sits in the list’s options menu, as it does on Bookings and Packages, and follows the period chosen.
-const menuItems = computed<ActionMenuItem[]>(() => [
-  {
-    label: 'Export expenses',
-    hint: range.value ? `The expenses for ${describeRange(range.value)}, as a CSV file` : 'Every expense, as a CSV file',
-    icon: 'download',
-    href: exportHref.value,
-  },
-]);
+const menuItems = computed<ActionMenuItem[]>(() => {
+  const items: ActionMenuItem[] = [
+    {
+      label: 'Export expenses',
+      hint: range.value ? `The expenses for ${describeRange(range.value)}, as a CSV file` : 'Every expense, as a CSV file',
+      icon: 'download',
+      href: exportHref.value,
+    },
+  ];
+  if (showVoided.value) {
+    items.push({ label: 'Hide voided expenses', hint: 'Voided expenses never count towards a total', icon: 'void', run: () => (filters.voided = '') });
+  } else if (voidedInScope.value > 0) {
+    items.push({
+      label: `Show voided expenses (${count(voidedInScope.value)})`,
+      hint: 'List them too; they still do not count towards a total',
+      icon: 'void',
+      run: () => (filters.voided = '1'),
+    });
+  }
+  if (stacked.value && !selecting.value) {
+    items.push({ label: 'Select expenses', hint: 'Tick several to mark them paid at once', icon: 'check', run: toggleSelecting });
+  }
+  if (byDate.value && allMonths.value.length > 1) {
+    if (anyOpen.value) items.push({ label: 'Fold all months', hint: 'One line a month, with its total', icon: 'chevron-right', run: foldAll });
+    if (anyFolded.value) items.push({ label: 'Open all months', hint: 'Show every expense', icon: 'chevron-down', run: openAll });
+  }
+  return items;
+});
 
 const searched = computed(() => {
   const term = filters.q.trim().toLowerCase();
@@ -498,32 +612,23 @@ const searched = computed(() => {
 
 const voidedInScope = computed(() => searched.value.filter((e) => e.voided).length);
 const counted = computed(() => searched.value.filter((e) => !e.voided));
-const pendingInScope = computed(() => counted.value.filter((e) => e.paymentStatus === 'Pending').length);
 
 // Shares are worked out before the category filter, so picking a category does not make it 100%.
+// Every category keeps its row, in the same order, so the list never shifts as the filters change;
+// one with nothing in the expenses shown reads ₱0.
 const categoryTotals = computed(() => {
   const pool = pendingOnly.value ? counted.value.filter((e) => e.paymentStatus === 'Pending') : counted.value;
   const totals = new Map<string, number>();
   for (const e of pool) totals.set(e.category, (totals.get(e.category) ?? 0) + e.amount);
   const sum = Array.from(totals.values()).reduce((a, b) => a + b, 0);
-  const order = (category: string) => {
-    const index = CATEGORIES.indexOf(category);
-    return index < 0 ? CATEGORIES.length : index;
-  };
-  return Array.from(totals.entries())
-    .filter(([, total]) => total > 0)
-    .sort(([a], [b]) => order(a) - order(b) || a.localeCompare(b))
-    .map(([category, total]) => ({
-      category,
-      total,
-      share: sum > 0 ? Math.round((total / sum) * 100) : 0,
-      color: CATEGORY_COLORS[CATEGORIES.indexOf(category)] ?? OTHER_COLOR,
-    }));
+  const others = Array.from(new Set(expenses.value.filter((e) => !e.voided).map((e) => e.category)))
+    .filter((category) => !CATEGORIES.includes(category))
+    .sort((a, b) => a.localeCompare(b));
+  return [...CATEGORIES, ...others].map((category) => {
+    const total = totals.get(category) ?? 0;
+    return { category, total, share: sum > 0 ? Math.round((total / sum) * 100) : 0 };
+  });
 });
-
-const categoryDescription = computed(() =>
-  'Spending by category: ' + categoryTotals.value.map((c) => `${c.category} ${c.share}%`).join(', '),
-);
 
 const matching = computed(() =>
   searched.value.filter((e) => {
@@ -569,11 +674,78 @@ function totalsOf(items: ExpenseRow[]): MonthTotals {
   };
 }
 
+// In date order every month is listed, since months start folded to one line each;
+// sorted by amount, the list is one run of expenses shown fifty at a time.
 const sections = computed(() =>
   byDate.value
-    ? monthSections(visible.value, sorted.value, (e) => e.date, totalsOf)
+    ? monthSections(sorted.value, sorted.value, (e) => e.date, totalsOf)
     : singleSection<ExpenseRow, MonthTotals>(visible.value),
 );
+
+// ----- Folding months (kept for this visit only) -----
+
+// A year of months at a time; the rest are a click away, so a long history stays a short list.
+const MONTH_PAGE = 12;
+const monthLimit = ref(MONTH_PAGE);
+const listedSections = computed(() => (byDate.value ? sections.value.slice(0, monthLimit.value) : sections.value));
+
+/** What the user chose for a month: open (true) or folded (false). A month with no choice follows `autoOpen`. */
+const monthChoices = reactive(new Map<string, boolean>());
+const allMonths = computed(() => (byDate.value ? monthKeys(sorted.value, (e) => e.date) : []));
+
+// Months start folded, as a list of one line each. A short list, a search or a single month opens,
+// since folding would only hide the few expenses being looked for.
+const autoOpen = computed(
+  () =>
+    allMonths.value.length <= 1 ||
+    matching.value.length <= 12 ||
+    (filters.q.trim() !== '' && matching.value.length <= PAGE),
+);
+
+function isOpen(key: string): boolean {
+  return monthChoices.get(key) ?? autoOpen.value;
+}
+
+/** Whether a section's expenses are on show; a list not in date order has no months to fold. */
+function monthShown(section: { key: string; label: string | null }): boolean {
+  return !section.label || isOpen(section.key);
+}
+
+const anyOpen = computed(() => allMonths.value.some((key) => isOpen(key)));
+const anyFolded = computed(() => allMonths.value.some((key) => !isOpen(key)));
+
+function toggleMonth(key: string) {
+  monthChoices.set(key, !isOpen(key));
+}
+
+function foldAll() {
+  for (const key of allMonths.value) monthChoices.set(key, false);
+}
+
+function openAll() {
+  for (const key of allMonths.value) monthChoices.set(key, true);
+}
+
+// A new search or filter starts again from the default, so nothing found sits in a month folded earlier.
+watch(
+  () => [filters.q, filters.period, filters.from, filters.to, filters.category, filters.pending, filters.voided],
+  () => {
+    monthChoices.clear();
+    monthLimit.value = MONTH_PAGE;
+  },
+);
+
+function countLabel(n: number): string {
+  return `${count(n)} ${n === 1 ? 'expense' : 'expenses'}`;
+}
+
+/**
+ * The expenses the list can show: voided ones only when asked for. Their first and last dates bound
+ * the dates that can be picked, and say where the latest expense is when a period is empty.
+ */
+const listable = computed(() => (showVoided.value ? expenses.value : expenses.value.filter((e) => !e.voided)));
+const earliestDate = computed(() => listable.value.reduce((min, e) => (!min || e.date < min ? e.date : min), ''));
+const latestDate = computed(() => listable.value.reduce((max, e) => (e.date > max ? e.date : max), ''));
 
 const isFiltered = computed(
   () =>
@@ -584,27 +756,23 @@ const isFiltered = computed(
     showVoided.value,
 );
 
-const scopeText = computed(() => {
-  const parts = [range.value ? describeRange(range.value) : 'All dates'];
-  if (filters.category) parts.push(filters.category);
-  if (pendingOnly.value) parts.push('pending only');
-  const term = filters.q.trim();
-  if (term) parts.push(`matching “${term}”`);
-  const listedVoided = matching.value.length - active.value.length;
-  if (listedVoided > 0) parts.push(`${listedVoided} voided listed, not counted`);
-  return parts.join(' · ');
-});
+/** Voided expenses on the list (when asked for); they never count towards a total. */
+const voidedListed = computed(() => matching.value.length - active.value.length);
+
+const sortLabel = computed(() => sortOptions.find((option) => option.key === filters.sort)?.label ?? 'Newest first');
 
 function sortBy(field: string) {
   filters.sort = nextSort(filters.sort, field, firstDirection[field] ?? 'desc');
 }
 
-/** Shows one month of spending, as the forecast band's buttons ask for. */
+/** Shows one month of spending, as the forecast band's buttons ask for: all of it, so the list adds up to the figure pointed at. */
 function showMonth(from: string, to: string) {
   filters.period = 'custom';
   filters.from = from;
   filters.to = to;
+  filters.q = '';
   filters.category = '';
+  filters.pending = '';
 }
 
 function clearFilters() {
@@ -613,6 +781,30 @@ function clearFilters() {
   filters.category = '';
   filters.pending = '';
   filters.voided = '';
+}
+
+// A named period can hold no expenses at all while the records stop earlier, as a quiet month does.
+// The empty list then says so, and offers the latest month that has any.
+const periodEmpty = computed(
+  () =>
+    range.value !== null &&
+    latestDate.value !== '' &&
+    !listable.value.some((e) => inRange(e.date, range.value)),
+);
+
+const latestMonthTitle = computed(() => (latestDate.value ? monthTitle(monthKey(latestDate.value)) : ''));
+
+function showLatestMonth() {
+  const month = monthOf(latestDate.value);
+  if (!month) return;
+  const named = matchingPeriod(month, businessToday.value);
+  if (named) {
+    periodKey.value = named;
+    return;
+  }
+  filters.period = 'custom';
+  filters.from = month.from;
+  filters.to = month.to;
 }
 
 function dateLabel(date: string): string {
@@ -648,7 +840,9 @@ const selecting = ref(false);
 const bulkBusy = ref(false);
 let lastChecked: string | null = null;
 
-const selectableShown = computed(() => visible.value.filter((e) => !e.voided));
+/** The expenses on show, in the order shown: folded months hide theirs. */
+const shownRows = computed(() => listedSections.value.flatMap((section) => (monthShown(section) ? section.items : [])));
+const selectableShown = computed(() => shownRows.value.filter((e) => !e.voided));
 const allShownSelected = computed(() => selectableShown.value.length > 0 && selectableShown.value.every((e) => selected.has(e.id)));
 const someShownSelected = computed(() => selectableShown.value.some((e) => selected.has(e.id)));
 const selectedExpenses = computed(() => expenses.value.filter((e) => selected.has(e.id) && !e.voided));
@@ -664,7 +858,7 @@ function toggle(e: ExpenseRow) {
 
 /** Shift-click selects every expense between the last one ticked and this one. */
 function onCheck(e: ExpenseRow, event: MouseEvent) {
-  const order = visible.value;
+  const order = shownRows.value;
   const from = lastChecked ? order.findIndex((item) => item.id === lastChecked) : -1;
   const to = order.findIndex((item) => item.id === e.id);
   if (event.shiftKey && from >= 0 && to >= 0) {
@@ -1094,53 +1288,62 @@ watch(() => route.query.open, (value) => {
 </script>
 
 <style scoped>
-/* Where the money goes: one bar split by category, and the same categories as filters. */
-.category-split {
-  display: grid;
-  gap: 10px;
+/* The columns keep their widths whatever is on show, so opening or folding a month, sorting, or
+   changing the filters never shifts them. Each fixed width fits the widest thing its column holds: a
+   date (a list not in months puts the year under it), the longest category name, a month's labelled
+   total in the millions, "12 pending". Related to takes a share of the table, enough for two short
+   words a line, and the notes take the rest. */
+.expenses-table {
+  table-layout: fixed;
 }
 
-.category-bar {
-  display: flex;
-  gap: 2px;
-  height: 10px;
-  overflow: hidden;
-  border-radius: var(--radius-pill);
-  background: var(--color-surface-sunken);
+.col-select {
+  width: 40px;
 }
 
-.category-bar-part {
-  flex-basis: 0;
-  min-width: 4px;
-  transition: opacity var(--transition-normal);
+.col-date {
+  width: 76px;
 }
 
-.category-bar-part.dim {
-  opacity: 0.22;
+.col-expense {
+  width: 136px;
 }
 
-.category-swatch {
-  width: 9px;
-  height: 9px;
-  border-radius: 2px;
+.col-related {
+  width: 16%;
 }
 
-.category-amount {
-  color: var(--color-text-primary);
-  font-weight: 600;
-  font-variant-numeric: lining-nums tabular-nums;
+.col-amount {
+  width: 150px;
+}
+
+.col-payment {
+  width: 108px;
 }
 
 .related-cell {
-  max-width: 220px;
   color: var(--color-text-secondary);
+  overflow-wrap: break-word;
 }
 
-.notes-cell {
-  max-width: 260px;
+/* The four category names are short, so each stays on one line. */
+.expenses-table .row-open {
   overflow: hidden;
-  color: var(--color-text-muted);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Notes give up width first: one line, cut at a word with an ellipsis, so a narrow table squeezes
+   the notes rather than the expense names. The full note is in the panel and the tooltip. */
+.notes-cell {
+  color: var(--color-text-muted);
+}
+
+.notes-line {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
+  line-clamp: 1;
 }
 </style>

@@ -48,6 +48,11 @@ dotnet ProphetOps.Api.dll --migrate-database
 
 Verify that all Entity Framework Core migrations apply cleanly to the `prophetops` schema.
 
+#### Upgrading a site that is already live
+A release that adds a migration needs the same offline `--migrate-database` run. The web service checks that the database holds exactly its own migrations, at startup and on its readiness check, so run it as the new build finishes deploying: the old build does not accept the newer schema, and the new build does not start without it.
+
+`20261208140000_HoldSeatsForUnconfirmedBookings` changes no tables, only package seat numbers. Seats on hold are no longer typed in: they are the passengers of the bookings that are not confirmed yet (Pending or Reserved). The migration recounts each package's seats on hold from those bookings once and moves any other typed hold into sold, so each package's open seats and total stay the same. Its Down moves every hold back into sold.
+
 ### Step 4: Explicit Offline Owner Bootstrap
 Initial owner creation is an explicit offline action. Automatic owner bootstrapping on startup is refused when running hosted PostgreSQL:
 

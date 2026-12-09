@@ -30,4 +30,7 @@ public static class BookingFlow
 
     /// Once confirmed, the package, passengers and price are agreed with the client.
     public static bool IsPriceAgreed(string status) => status is Confirmed or Completed;
+
+    /// Until a booking is confirmed its seats are on hold: taken from the open seats, not yet sold.
+    public static bool IsOnHold(string status) => status is Pending or Reserved;
 }

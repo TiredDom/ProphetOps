@@ -148,6 +148,17 @@
       <line x1="17" y1="10" x2="17.01" y2="10" />
       <line x1="8" y1="14" x2="16" y2="14" />
     </template>
+    <!-- The sidebar's own toggle: the panel, with the way it will move. -->
+    <template v-else-if="name === 'sidebar-collapse'">
+      <rect x="3.5" y="4.5" width="17" height="15" rx="2.5" />
+      <line x1="9.5" y1="4.5" x2="9.5" y2="19.5" />
+      <polyline points="16 9.5 13.5 12 16 14.5" />
+    </template>
+    <template v-else-if="name === 'sidebar-expand'">
+      <rect x="3.5" y="4.5" width="17" height="15" rx="2.5" />
+      <line x1="9.5" y1="4.5" x2="9.5" y2="19.5" />
+      <polyline points="13.5 9.5 16 12 13.5 14.5" />
+    </template>
     <!-- Direction markers are solid so they read at small sizes next to figures. -->
     <template v-else-if="name === 'up'">
       <polygon points="12 6 19 17 5 17" fill="currentColor" stroke="none" />
@@ -191,7 +202,9 @@ export type UiIconName =
   | 'search'
   | 'help'
   | 'clock'
-  | 'keyboard';
+  | 'keyboard'
+  | 'sidebar-collapse'
+  | 'sidebar-expand';
 </script>
 
 <script setup lang="ts">

@@ -351,7 +351,7 @@
         </svg>
       </div>
 
-      <!-- Concise Source & Honest Model Provenance Footers -->
+      <!-- Where the figures come from -->
       <div class="overview-footer-meta">
         <span class="overview-meta-item">{{ sourceNote }}</span>
       </div>
@@ -404,7 +404,7 @@
                 <circle cx="8" cy="11" r="0.9" fill="var(--color-surface)" />
               </g>
             </svg>
-            <span :id="`${idPrefix}-finding-${rec.id}`" class="rec-finding-text" :class="`finding-kind-${rec.kind}`">{{ rec.finding }}</span>
+            <span :id="`${idPrefix}-finding-${rec.id}`" class="rec-finding-text" :class="`finding-kind-${rec.kind}`"><HighlightedText :text="rec.finding" /></span>
           </div>
           <RouterLink
             v-if="nextStep(rec)"
@@ -478,9 +478,9 @@ import {
 } from '../forecastChart';
 import { formatAxis, formatFull, formatShort, measureNoun } from '../forecastUnits';
 import { peso } from '../format';
+import HighlightedText from './HighlightedText.vue';
 import UiIcon from './UiIcon.vue';
 import { openHelp } from '../composables/useHelp';
-import { demoSeason } from '../demoView';
 
 export interface ForecastOverviewCardProps {
   data: ForecastData;
@@ -493,8 +493,6 @@ export interface ForecastOverviewCardProps {
   decisionLink?: (rec: DecisionRecommendation) => { to: RouteLocationRaw; label: string } | null;
   /** What the forecast counts; revenue unless bookings or passengers are shown. */
   measure?: ForecastMeasure;
-  /** The chart's axis reaches at least this far. */
-  axisAtLeast?: number;
 }
 
 const props = withDefaults(defineProps<ForecastOverviewCardProps>(), {
@@ -504,7 +502,6 @@ const props = withDefaults(defineProps<ForecastOverviewCardProps>(), {
   idPrefix: 'foc',
   decisionLink: undefined,
   measure: 'revenue',
-  axisAtLeast: 0,
 });
 
 const noun = computed(() => measureNoun(props.measure));
@@ -580,7 +577,6 @@ const chartModel = computed(() => {
     selectedRecStepNumbers: selectedRec.value?.stepNumbers,
     formatTick: (value: number) => formatAxis(value, props.measure),
     recKind: selectedRec.value?.kind,
-    axisAtLeast: props.axisAtLeast,
   });
 });
 
@@ -723,7 +719,6 @@ function rangeDotPosition(ev: RangeEvidence) {
 const sourceNote = computed(() => {
   const d = props.data;
   if (!d) return '';
-  if (demoSeason) return 'From made-up demo bookings, with the same Holt-Winters method.';
   const s = d.dataSource;
   if (s.usingLiveRecords) {
     const gaps = s.filledMonths > 0
@@ -785,11 +780,11 @@ onMounted(async () => {
    Overview Tool (Genuinely framed tool, radius 8px)
    ============================================================ */
 .overview-tool {
+  container: overview / inline-size;
   background: var(--color-surface);
   border: 1px solid var(--color-border-strong);
   border-radius: 8px;
   overflow: hidden;
-  margin-bottom: 24px;
   box-shadow: var(--shadow-md);
 }
 
@@ -1072,19 +1067,23 @@ onMounted(async () => {
 /* ============================================================
    Recommendations area, on the model's soft teal
    ============================================================ */
+/* One set of columns for every row: what to do and why, the evidence, and the button. */
 .overview-recommendations-section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 220px max-content;
+  column-gap: 32px;
   background: var(--color-model-soft);
   border-top: 1px solid var(--color-model-border);
-  padding: 0 0 4px;
 }
 
 .rec-section-head {
+  grid-column: 1 / -1;
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
   gap: 4px 20px;
-  padding: 18px 24px 12px 28px;
+  padding: 14px 24px 12px 28px;
   border-bottom: 1px solid var(--color-model-border);
 }
 
@@ -1094,7 +1093,7 @@ onMounted(async () => {
   gap: 8px;
   margin: 0;
   color: var(--color-model-ink);
-  font-size: 18px;
+  font-size: var(--text-md);
   font-weight: 650;
 }
 
@@ -1115,6 +1114,7 @@ onMounted(async () => {
 .rec-section-note {
   color: var(--color-model-ink);
   font-size: var(--text-sm);
+  line-height: 1.5;
 }
 
 .rec-toggle {
@@ -1133,24 +1133,39 @@ onMounted(async () => {
   border-radius: var(--radius-sm);
 }
 
+/* The way to the records behind a decision: a button, white on the green row with a green outline,
+   so it reads as something to press rather than one more line of text. */
 .rec-next {
   display: inline-flex;
   align-items: center;
   align-self: flex-start;
-  gap: 6px;
-  margin-top: 2px;
+  gap: 7px;
+  min-height: 34px;
+  padding: 0 12px 0 13px;
+  border: 1px solid var(--color-model-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  box-shadow: 0 1px 1px rgba(20, 33, 61, 0.05);
   color: var(--color-model-ink);
   font-size: var(--text-sm);
   font-weight: 600;
+  line-height: 1.2;
   text-decoration: none;
+  transition: background var(--transition-fast), border-color var(--transition-fast);
 }
 
 .rec-next:hover {
-  text-decoration: underline;
-  text-underline-offset: 3px;
+  border-color: var(--color-model);
+  background: var(--color-model-soft);
+}
+
+.rec-next:focus-visible {
+  outline: 2px solid var(--color-model);
+  outline-offset: 2px;
 }
 
 .rec-next .ui-icon {
+  flex: none;
   font-size: 15px;
   transition: transform var(--transition-fast);
 }
@@ -1160,15 +1175,15 @@ onMounted(async () => {
 }
 
 .rec-row {
-  display: flex;
-  justify-content: space-between;
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
   align-items: center;
-  gap: 24px;
-  padding: 20px 24px 20px 28px;
+  row-gap: 3px;
+  padding: 14px 24px 14px 28px;
   cursor: pointer;
   transition: background 0.15s ease, box-shadow 0.15s ease;
   border-bottom: 1px solid var(--color-model-border);
-  min-height: 44px;
   letter-spacing: 0;
 }
 
@@ -1186,72 +1201,91 @@ onMounted(async () => {
   box-shadow: inset 0 0 0 2px var(--color-model);
 }
 
-
+/* Its heading, reason and button take their own places in the row. */
 .rec-main-col {
-  flex: 1;
-  max-width: 58%;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+  display: contents;
 }
 
 .rec-action-heading {
+  grid-column: 1;
+  grid-row: 1;
+  align-self: end;
   margin: 0;
-  font-size: 18px;
+  font-size: var(--text-md);
   font-weight: 600;
   color: var(--color-text-primary);
-  line-height: 1.3;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
   letter-spacing: 0;
 }
 
 .rec-finding-line {
+  grid-column: 1;
+  grid-row: 2;
+  align-self: start;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 8px;
-  font-size: 14px;
+  font-size: var(--text-base);
+  line-height: 1.5;
   letter-spacing: 0;
+}
+
+.rec-finding-text {
+  min-width: 0;
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
 }
 
 .rec-triangle-svg {
   flex: none;
-  width: 16px;
-  height: 14px;
+  margin-top: 0.32em;
+  width: 14px;
+  height: 12px;
 }
 
-.finding-kind-increase {
+.rec-next {
+  grid-column: 3;
+  grid-row: 1 / span 2;
+  justify-self: end;
+  align-self: center;
+  white-space: nowrap;
+}
+
+/* The sentence is plain text; its figures (bold) carry the tone of the decision. */
+.finding-kind-increase :deep(.hl) {
   color: var(--color-model-ink);
 }
 
-.finding-kind-uncertainty {
+.finding-kind-uncertainty :deep(.hl) {
   color: var(--color-warning-ink);
 }
 
-.finding-kind-decrease {
-  color: var(--color-danger);
+.finding-kind-decrease :deep(.hl) {
+  color: var(--color-danger-ink);
 }
 
 /* Evidence Mini-Visual Column */
 .rec-evidence-col {
-  width: 38%;
-  min-width: 250px;
-  max-width: 360px;
-  flex-shrink: 0;
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  min-width: 0;
 }
 
 /* Comparison Bars */
 .mini-comparison-visual {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 5px;
   width: 100%;
 }
 
 .mini-bar-row {
   display: grid;
-  grid-template-columns: 36px 1fr 68px;
+  grid-template-columns: 34px 1fr 58px;
   align-items: center;
-  gap: 10px;
-  font-size: 13.5px;
+  gap: 8px;
+  font-size: var(--text-sm);
 }
 
 .mini-bar-label {
@@ -1261,14 +1295,14 @@ onMounted(async () => {
 
 .mini-bar-track {
   width: 100%;
-  height: 12px;
+  height: 10px;
   background: transparent;
   display: flex;
   align-items: center;
 }
 
 .mini-bar-fill {
-  height: 12px;
+  height: 10px;
   border-radius: 2px;
 }
 
@@ -1305,7 +1339,7 @@ onMounted(async () => {
 
 .range-track-wrapper {
   position: relative;
-  height: 24px;
+  height: 18px;
   display: flex;
   align-items: center;
 }
@@ -1318,8 +1352,8 @@ onMounted(async () => {
 
 .range-cap {
   position: absolute;
-  top: 4px;
-  bottom: 4px;
+  top: 3px;
+  bottom: 3px;
   width: 2px;
   background: var(--color-warning-ink);
 }
@@ -1346,7 +1380,7 @@ onMounted(async () => {
   position: relative;
   display: flex;
   justify-content: space-between;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   color: var(--color-text-muted);
   font-variant-numeric: tabular-nums;
 }
@@ -1356,6 +1390,53 @@ onMounted(async () => {
   transform: translateX(-50%);
   font-weight: 600;
   color: var(--color-text-primary);
+}
+
+/* Narrower cards put the button under the reason, the evidence beside both. */
+@container overview (max-width: 959px) {
+  .overview-recommendations-section {
+    grid-template-columns: minmax(0, 1fr) 208px;
+  }
+
+  .rec-row {
+    row-gap: 4px;
+  }
+
+  .rec-evidence-col {
+    grid-column: 2;
+    grid-row: 1 / span 3;
+  }
+
+  .rec-next {
+    grid-column: 1;
+    grid-row: 3;
+    justify-self: start;
+    margin-top: 6px;
+  }
+}
+
+/* Phones stack them: what to do, why, the evidence, then the button. */
+@container overview (max-width: 559px) {
+  .overview-recommendations-section {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .rec-row {
+    padding: 14px;
+  }
+
+  .rec-evidence-col {
+    grid-column: 1;
+    grid-row: 3;
+    margin-top: 6px;
+  }
+
+  .rec-next {
+    grid-row: 4;
+    max-width: 100%;
+    margin-top: 8px;
+    white-space: normal;
+  }
 }
 
 /* ============================================================
@@ -1406,21 +1487,8 @@ onMounted(async () => {
     font-size: 12.5px;
   }
 
-  .rec-row {
-    flex-direction: column;
-    align-items: flex-start;
-    padding: 16px 14px;
-    gap: 14px;
-  }
-
-  .rec-main-col {
-    max-width: 100%;
-    width: 100%;
-  }
-
-  .rec-section-title,
-  .rec-action-heading {
-    font-size: var(--text-md);
+  .rec-next {
+    min-height: 40px;
   }
 
   .rec-section-head {
@@ -1431,12 +1499,6 @@ onMounted(async () => {
     width: 40px;
     height: 40px;
     font-size: 22px;
-  }
-
-  .rec-evidence-col {
-    width: 100%;
-    max-width: 100%;
-    min-width: 0;
   }
 
   .overview-footer-meta {

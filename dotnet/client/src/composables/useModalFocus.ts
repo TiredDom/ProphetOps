@@ -66,9 +66,11 @@ export function useModalFocus(container: Ref<HTMLElement | null>, isOpen: () => 
     if (scrollLocks > 1) return;
     const root = document.documentElement;
     const scrollbar = window.innerWidth - root.clientWidth;
+    // A reserved scrollbar gutter (app.css) stays when the overflow is hidden, so the page
+    // already holds still; otherwise fill the gap the scrollbar leaves.
+    const gutterKept = getComputedStyle(root).getPropertyValue('scrollbar-gutter').startsWith('stable');
     root.style.overflow = 'hidden';
-    // Fills the gap the scrollbar leaves, so the page does not shift sideways.
-    if (scrollbar > 0) root.style.paddingRight = `${scrollbar}px`;
+    if (scrollbar > 0 && !gutterKept) root.style.paddingRight = `${scrollbar}px`;
   }
 
   function releaseScroll() {

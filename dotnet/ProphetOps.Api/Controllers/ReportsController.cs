@@ -40,6 +40,11 @@ public class ReportsController : ControllerBase
                 to = Day(report.To),
                 through = Day(report.Through),
             },
+            records = new
+            {
+                first = Day(report.FirstRecord),
+                last = Day(report.LastRecord),
+            },
             revenue = current.Revenue,
             costs = current.Costs,
             profit = current.AfterCosts,

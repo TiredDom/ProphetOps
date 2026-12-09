@@ -420,7 +420,7 @@ test('9. Recommendation selection & evidence: rising, falling, flat, tied peaks,
   assert.equal(peakRec.evidence.type, 'comparison');
   assert.equal(peakRec.evidence.current.label, 'Sep');
   assert.equal(peakRec.evidence.changePercent, 10);
-  assert.ok(peakRec.finding.includes('10.0% above'));
+  assert.ok(peakRec.finding.includes('about 10% above'));
 
   // 9B: Falling drop (-4.5%)
   const dropRec = recsRising.find((r) => r.id === 'drop');

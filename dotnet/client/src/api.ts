@@ -1,4 +1,3 @@
-import { demoSeasonChanged } from './demoView';
 
 export interface AuthUser {
   name: string;
@@ -218,6 +217,7 @@ export interface PackageRow {
   inclusions: string | null;
   availableSlots: number;
   soldCount: number;
+  /** Seats on hold for bookings not confirmed yet. The bookings keep it; it is never typed in. */
   reservedCount: number;
   status: string;
   imageUrl: string | null;
@@ -233,7 +233,6 @@ export interface PackageInput {
   inclusions: string | null;
   availableSlots: number;
   soldCount: number;
-  reservedCount: number;
 }
 
 /** A package is Low or Critical at this many open slots or fewer. */
@@ -534,6 +533,8 @@ export interface ReportsData {
   excludesVoided: true;
   /** `through` is where the figures stop: today, when the period runs past it. */
   period: { from: string | null; to: string | null; through: string | null };
+  /** The first and last days anything counted was recorded, whatever the period. */
+  records?: { first: string | null; last: string | null };
   revenue: number;
   costs: number;
   /** Gross booking revenue less recorded expenses, not accounting profit. */
@@ -641,9 +642,6 @@ function csrfHeaders(): Record<string, string> {
 }
 
 async function request<T>(method: string, url: string, body?: unknown): Promise<T> {
-  // Figures from two views must not meet on one page; saving is left to the server to refuse.
-  if (method === 'GET' && demoSeasonChanged()) window.location.reload();
-
   const headers: Record<string, string> = {};
   if (body) headers['Content-Type'] = 'application/json';
   if (method !== 'GET' && method !== 'HEAD') Object.assign(headers, csrfHeaders());
@@ -732,9 +730,6 @@ export const api = {
     request<ExpenseRow>('PUT', `/api/expenses/${code}`, input),
   forecast: (measure: ForecastMeasure = 'revenue') =>
     request<ForecastData>('GET', measure === 'revenue' ? '/api/forecast' : `/api/forecast?measure=${measure}`),
-  /** The actual forecast, also while the demo view is on. */
-  forecastActual: (measure: ForecastMeasure) =>
-    request<ForecastData>('GET', `/api/forecast?measure=${measure}&actual=1`),
   forecastEvaluation: (measure: ForecastMeasure = 'revenue') =>
     request<ForecastEvaluation>('GET', `/api/forecast/evaluation?measure=${measure}`),
   forecastExplanation: (measure: ForecastMeasure = 'revenue') =>

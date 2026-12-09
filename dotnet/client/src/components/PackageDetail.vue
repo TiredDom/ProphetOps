@@ -1,51 +1,119 @@
 <template>
-  <Drawer :open="open && pkg !== null" :title="pkg ? `Package ${pkg.id}` : 'Package'" @close="emit('close')">
+  <Drawer
+    :open="open && pkg !== null"
+    :title="pkg ? `Package ${pkg.id}` : 'Package'"
+    :heading="pkg?.packageName"
+    :subtitle="subtitle"
+    @close="emit('close')"
+  >
+    <template v-if="pkg?.imageUrl" #lead>
+      <button type="button" class="package-thumb" :aria-label="`View photo of ${pkg.packageName}`" @click="emit('view-photo')">
+        <img :src="pkg.imageUrl" alt="" />
+      </button>
+    </template>
+
     <div v-if="pkg" class="record-detail">
-      <header class="detail-head">
-        <p class="detail-name">{{ pkg.packageName }}</p>
-        <p class="detail-sub">{{ place }}</p>
-        <p class="detail-figure">
-          <strong>{{ peso(pkg.basePrice) }}</strong>
-          <span>per passenger</span>
-        </p>
-        <dl class="detail-states">
-          <div>
-            <dt>Status</dt>
-            <dd><span class="record-badge" :class="badge(pkg.status)">{{ stateLabel(pkg.status) }}</span></dd>
+      <div class="detail-summary">
+        <dl class="detail-cells">
+          <div class="detail-cell">
+            <dt>Price</dt>
+            <dd class="detail-cell-value">{{ peso(pkg.basePrice) }}</dd>
+            <dd class="detail-cell-note">per passenger</dd>
           </div>
-          <div>
-            <dt>Slots</dt>
-            <dd><span class="slots-now" :class="tone">{{ slotsLeft }}</span></dd>
+          <div class="detail-cell">
+            <dt>Status</dt>
+            <dd class="detail-cell-value is-state">
+              <span class="record-badge" :class="badge(pkg.status)">{{ stateLabel(pkg.status) }}</span>
+            </dd>
           </div>
         </dl>
-      </header>
-
-      <div class="package-slots">
-        <span class="slot-meter" aria-hidden="true">
-          <span class="slot-sold" :style="{ width: share(pkg.soldCount) }"></span>
-          <span class="slot-reserved" :style="{ width: share(pkg.reservedCount) }"></span>
-        </span>
-        <p class="detail-note">
-          {{ count(pkg.soldCount) }} sold · {{ count(pkg.reservedCount) }} reserved · {{ count(pkg.availableSlots) }} open,
-          of {{ count(capacity) }} in all
-        </p>
+        <div class="detail-band package-slots">
+          <span class="slot-meter" aria-hidden="true">
+            <span class="slot-sold" :style="{ width: share(pkg.soldCount) }"></span>
+            <span class="slot-reserved" :style="{ width: share(pkg.reservedCount) }"></span>
+          </span>
+          <div class="seat-key">
+            <ul class="seat-key-parts">
+              <li v-for="part in seatParts" :key="part.label" :title="part.hint">
+                <span class="seat-swatch" :class="part.tone" aria-hidden="true"></span>
+                <span><strong :class="part.ink">{{ count(part.value) }}</strong> {{ part.label }}</span>
+              </li>
+            </ul>
+            <p class="seat-key-total"><strong>{{ count(capacity) }}</strong> in all</p>
+          </div>
+        </div>
       </div>
 
-      <div class="detail-links">
+      <div class="detail-actions">
         <RouterLink
           v-if="canBook && pkg.availableSlots > 0"
-          class="detail-link"
+          class="secondary-button compact-button"
           :to="{ path: '/bookings', query: { new: '1', package: pkg.id } }"
         >
           <UiIcon name="plus" /> Book this package
         </RouterLink>
-        <RouterLink class="detail-link" :to="{ path: '/bookings', query: { q: pkg.packageName } }">
+        <RouterLink class="secondary-button compact-button" :to="{ path: '/bookings', query: { pkg: pkg.id } }">
           See its bookings <UiIcon name="arrow-right" />
         </RouterLink>
       </div>
 
+      <section class="who-booked" aria-labelledby="who-booked-title">
+        <div class="detail-section-head">
+          <h3 id="who-booked-title" class="detail-section-title">Who booked</h3>
+          <p v-if="bookingsState === 'ready' && activeBookings.length > 0" class="detail-section-aside">
+            {{ count(activeBookings.length) }} {{ activeBookings.length === 1 ? 'booking' : 'bookings' }} ·
+            {{ count(passengerTotal) }} {{ passengerTotal === 1 ? 'passenger' : 'passengers' }} in all
+          </p>
+        </div>
+
+        <Skeleton v-if="bookingsState === 'loading'" :rows="3" />
+
+        <p v-else-if="bookingsState === 'error'" class="who-error" role="alert">
+          We could not load the bookings.
+          <button type="button" class="field-note-action" @click="emit('retry-bookings')">Try again</button>
+        </p>
+
+        <template v-else>
+          <p v-if="activeBookings.length === 0" class="demand-text">No one has booked this package yet.</p>
+          <template v-else>
+            <!-- Two lines a booking: who, how many and how much; then which booking, its date and its
+                 step. Its payment is a click away, on the booking itself. -->
+            <ul class="who-list">
+              <li v-for="b in shownBookings" :key="b.id" class="who-row">
+                <div class="who-top">
+                  <span class="who-name">
+                    <RouterLink class="who-client" :to="{ path: '/bookings', query: { q: b.client } }">{{ b.client }}</RouterLink>
+                    <span class="who-size">· {{ count(b.y) }} {{ b.y === 1 ? 'passenger' : 'passengers' }}</span>
+                  </span>
+                  <span class="who-amount">{{ peso(b.grossRevenue) }}</span>
+                </div>
+                <div class="who-meta">
+                  <span class="who-facts">
+                    <RouterLink class="who-open" :to="{ path: '/bookings', query: { open: b.id } }">
+                      {{ b.id }}<span class="visually-hidden"> for {{ b.client }}, open this booking</span>
+                    </RouterLink>
+                    · {{ whenLabel(b) }}
+                  </span>
+                  <span class="record-badge" :class="badge(b.bookingStatus)">{{ stateLabel(b.bookingStatus) }}</span>
+                </div>
+              </li>
+            </ul>
+            <RouterLink
+              v-if="activeBookings.length > shownBookings.length"
+              class="detail-link who-all"
+              :to="{ path: '/bookings', query: { pkg: pkg.id } }"
+            >
+              See all {{ count(activeBookings.length) }} bookings <UiIcon name="arrow-right" />
+            </RouterLink>
+          </template>
+          <p v-if="setAsideCount > 0" class="demand-note">
+            {{ count(setAsideCount) }} cancelled or removed {{ setAsideCount === 1 ? 'booking' : 'bookings' }} not counted.
+          </p>
+        </template>
+      </section>
+
       <section v-if="demand" class="demand" aria-labelledby="demand-title">
-        <h3 id="demand-title" class="demand-heading">
+        <h3 id="demand-title" class="detail-section-title">
           <UiIcon name="forecast" class="demand-mark" />
           Expected demand
         </h3>
@@ -82,29 +150,7 @@
         </template>
       </section>
 
-      <button
-        v-if="pkg.imageUrl"
-        type="button"
-        class="package-photo"
-        :aria-label="`View photo of ${pkg.packageName}`"
-        @click="emit('view-photo')"
-      >
-        <img :src="pkg.imageUrl" alt="" />
-      </button>
-
       <dl class="detail-list">
-        <div>
-          <dt>Package ID</dt>
-          <dd>{{ pkg.id }}</dd>
-        </div>
-        <div>
-          <dt>Destination</dt>
-          <dd>{{ pkg.destination }}</dd>
-        </div>
-        <div>
-          <dt>Duration</dt>
-          <dd>{{ pkg.duration || 'Not set' }}</dd>
-        </div>
         <div>
           <dt>Inclusions</dt>
           <dd>{{ pkg.inclusions || 'Not listed' }}</dd>
@@ -126,9 +172,11 @@
 
 <script setup lang="ts">
 import { computed } from 'vue';
-import type { PackageDemand, PackageRow } from '../api';
+import type { Booking, PackageDemand, PackageRow } from '../api';
 import { count, peso, stateLabel } from '../format';
+import { formatDate } from '../periods';
 import Drawer from './Drawer.vue';
+import Skeleton from './Skeleton.vue';
 import RecordHistory from './RecordHistory.vue';
 import UiIcon from './UiIcon.vue';
 
@@ -147,11 +195,29 @@ const props = withDefaults(
     demand?: PackageDemand | null;
     demandMonths?: string[];
     basis?: { from: string; to: string } | null;
+    /** Every booking on this package, voided and closed ones included; null until loaded. */
+    bookings?: Booking[] | null;
+    bookingsState?: 'loading' | 'ready' | 'error';
   }>(),
-  { historyVersion: 0, demand: null, demandMonths: () => [], basis: null },
+  { historyVersion: 0, demand: null, demandMonths: () => [], basis: null, bookings: null, bookingsState: 'ready' },
 );
 
-const emit = defineEmits<{ close: []; edit: []; 'view-photo': []; 'use-price': [price: number] }>();
+const emit = defineEmits<{ close: []; edit: []; 'view-photo': []; 'use-price': [price: number]; 'retry-bookings': [] }>();
+
+const MAX_ROWS = 8;
+
+const activeBookings = computed(() =>
+  (props.bookings ?? [])
+    .filter((b) => !b.voided && !b.closed)
+    .sort((a, b) => b.ds.localeCompare(a.ds) || b.id.localeCompare(a.id, undefined, { numeric: true })),
+);
+const shownBookings = computed(() => activeBookings.value.slice(0, MAX_ROWS));
+const passengerTotal = computed(() => activeBookings.value.reduce((sum, b) => sum + b.y, 0));
+const setAsideCount = computed(() => (props.bookings ?? []).length - activeBookings.value.length);
+
+function whenLabel(b: Booking): string {
+  return b.travelDate ? `Travels ${formatDate(b.travelDate)}` : `Booked ${formatDate(b.ds)}`;
+}
 
 const span = computed(() => {
   const months = props.demandMonths;
@@ -195,17 +261,27 @@ const capacity = computed(() => {
   return p ? p.availableSlots + p.soldCount + p.reservedCount : 0;
 });
 
-const place = computed(() => {
+/**
+ * The bar's key, in the bar's order: sold, on hold (only when there are some) and left. What is left
+ * takes the status's colour when it runs low, so the key says why.
+ */
+const seatParts = computed(() => {
   const p = props.pkg;
-  if (!p) return '';
-  return p.duration ? `${p.destination} · ${p.duration}` : p.destination;
+  if (!p) return [];
+  return [
+    { label: 'sold', value: p.soldCount, tone: 'is-sold', ink: '', hint: undefined },
+    ...(p.reservedCount > 0
+      ? [{ label: 'on hold', value: p.reservedCount, tone: 'is-held', ink: '', hint: 'Seats of bookings not confirmed yet' }]
+      : []),
+    { label: 'left', value: p.availableSlots, tone: 'is-left', ink: tone.value, hint: undefined },
+  ];
 });
 
-const slotsLeft = computed(() => {
+/** The code, then where and for how long: the heading is the package's name. */
+const subtitle = computed(() => {
   const p = props.pkg;
   if (!p) return '';
-  if (p.availableSlots === 0) return 'Full';
-  return p.availableSlots === 1 ? '1 left' : `${count(p.availableSlots)} left`;
+  return [p.id, p.destination, p.duration].filter(Boolean).join(' · ');
 });
 
 const tone = computed(() => {
@@ -226,10 +302,29 @@ function badge(value: string): string {
 </script>
 
 <style scoped>
+/* The package's photo before its name, as in the list: a small square that opens the photo. */
+.package-thumb {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-sunken);
+  cursor: zoom-in;
+}
+
+.package-thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
 .package-slots {
   display: grid;
   gap: 8px;
-  margin-top: -6px;
 }
 
 .package-slots .slot-meter {
@@ -237,35 +332,76 @@ function badge(value: string): string {
   height: 8px;
 }
 
-.slots-now {
-  color: var(--color-text-primary);
+/* The bar's key: a square of each colour with its count, in the bar's order, and the total at the
+   bar's end. */
+.seat-key {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  color: var(--color-text-muted);
   font-size: var(--text-sm);
-  font-weight: 600;
+  line-height: 20px;
   font-variant-numeric: lining-nums tabular-nums;
 }
 
-.slots-now.tone-warning {
+.seat-key-parts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.seat-key-parts li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.seat-key strong {
+  color: var(--color-text-primary);
+  font-weight: 600;
+}
+
+.seat-key strong.tone-warning {
   color: var(--color-warning-ink);
 }
 
-.slots-now.tone-danger {
+.seat-key strong.tone-danger {
   color: var(--color-danger-ink);
 }
 
-.demand {
-  display: grid;
-  gap: 8px;
-  padding: 14px 0 2px;
-  border-top: 1px solid var(--color-border-subtle);
+.seat-key-total {
+  margin: 0 0 0 auto;
+  white-space: nowrap;
 }
 
-.demand-heading {
-  display: inline-flex;
-  align-items: center;
+.seat-swatch {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+}
+
+.seat-swatch.is-sold {
+  background: var(--color-primary);
+}
+
+.seat-swatch.is-held {
+  background: var(--color-warning);
+}
+
+.seat-swatch.is-left {
+  background: var(--color-track);
+}
+
+.demand,
+.who-booked {
+  display: grid;
   gap: 8px;
-  color: var(--color-text-primary);
-  font-size: var(--text-base);
-  font-weight: 600;
 }
 
 .demand-mark {
@@ -338,23 +474,128 @@ function badge(value: string): string {
   margin-top: 4px;
 }
 
-.package-photo {
-  display: block;
-  width: 100%;
-  max-height: 220px;
-  padding: 0;
-  overflow: hidden;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  background: var(--color-surface-sunken);
-  cursor: zoom-in;
+.who-error {
+  margin: 0;
+  color: var(--color-danger-ink);
+  font-size: var(--text-base);
 }
 
-.package-photo img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  max-height: 220px;
-  object-fit: cover;
+/* Who booked: a small table in a frame, two lines a booking. The whole row opens the booking; the
+   client's name, above that, finds all of the client's bookings. */
+.who-list {
+  container: who-list / inline-size;
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.who-row {
+  position: relative;
+  display: grid;
+  gap: 2px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--color-border-subtle);
+  line-height: 20px;
+}
+
+.who-row:first-child {
+  border-top: 0;
+}
+
+.who-row:hover {
+  background: var(--color-surface-hover);
+}
+
+.who-top,
+.who-meta {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+}
+
+.who-name {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.who-size {
+  flex: none;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+.who-client {
+  position: relative;
+  z-index: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-text-primary);
+  font-size: var(--text-base);
+  font-weight: 600;
+  text-decoration: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.who-client:hover {
+  text-decoration: underline;
+}
+
+.who-amount {
+  flex: none;
+  color: var(--color-text-primary);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+.who-meta {
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.who-facts {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+.who-meta .record-badge {
+  flex: none;
+  font-size: var(--text-sm);
+}
+
+/* The booking's own link stretches over the whole row. */
+.who-open {
+  color: var(--color-text-secondary);
+  text-decoration: none;
+}
+
+.who-open::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+.who-all {
+  justify-self: start;
+}
+
+/* On a phone the row has room for a whole name or the party's size, not both: the name stays, and
+   the size is a tap away, on the booking. */
+@container who-list (max-width: 370px) {
+  .who-size {
+    display: none;
+  }
 }
 </style>

@@ -90,7 +90,7 @@ export const helpTopics: HelpTopic[] = [
         items: [
           'Open the booking, choose Cancel booking or Rebook, and say what happened.',
           'To rebook, pick the new travel date, and another package if the trip changes. A new booking takes its place, and the two stay linked.',
-          'To see cancelled and rebooked bookings, turn on Show cancelled above the list.',
+          'To see cancelled and rebooked bookings, choose the three dots above the list, then Show cancelled and rebooked.',
         ],
       },
       {
@@ -121,7 +121,7 @@ export const helpTopics: HelpTopic[] = [
         kind: 'steps',
         items: [
           'Open the record, choose Void, and say why (for example, entered twice).',
-          'To see voided records, turn on Show voided above the list.',
+          'To see voided records, choose the three dots above the list, then Show voided bookings or Show voided expenses.',
           'Open a voided record and choose Restore to count it again. A booking can only be restored while its package has the seats.',
         ],
       },
@@ -131,18 +131,18 @@ export const helpTopics: HelpTopic[] = [
   {
     id: 'packages',
     title: 'Keep packages and seats up to date',
-    summary: 'What open, sold and reserved slots mean, and how bookings change them.',
+    summary: 'What open, sold and on-hold slots mean, and how bookings change them.',
     pages: ['/packages'],
     access: '/packages',
-    keywords: 'package slots seats open sold reserved low critical status threshold alert photo price catalog capacity',
+    keywords: 'package slots seats open sold on hold held reserved unconfirmed low critical status threshold alert photo price catalog capacity',
     blocks: [
       {
         kind: 'terms',
         items: [
-          ['Open slots', 'Seats still for sale. A booking moves its passengers from open to sold.'],
-          ['Sold slots', 'Seats taken by bookings, kept up to date as bookings are recorded, edited or voided.'],
-          ['Reserved slots', 'Seats held without a booking, such as an unconfirmed group.'],
-          ['Low and Critical', 'Worked out from the slots left, using the levels shown above the package list. An Admin or the Owner can change them: choose the three dots above the list, then Set slot levels.'],
+          ['Open slots', 'Seats still for sale. A booking takes its passengers from here.'],
+          ['Sold slots', 'Seats of confirmed bookings, kept up to date as bookings are confirmed, edited, cancelled or voided.'],
+          ['On hold', 'Seats of bookings not confirmed yet (Pending or Reserved). Confirming the booking makes them sold; cancelling or voiding it puts them back on sale. The bookings keep this number, so it is not typed in.'],
+          ['Low and Critical', 'Worked out from the slots left, using the levels on the Critical, Low and Normal cards above the package list. Choose a card to list those packages. An Admin or the Owner can change the levels: choose the three dots above the list, then Set slot levels.'],
         ],
       },
       {
@@ -208,33 +208,6 @@ export const helpTopics: HelpTopic[] = [
       },
     ],
     related: ['forecast-accuracy', 'forecast-in-words', 'forecast-decisions', 'glossary'],
-  },
-  {
-    id: 'demo-view',
-    title: 'Show the app after good or slow months',
-    summary: 'A demo of the whole app, forecast included, that never touches the records.',
-    pages: ['/home'],
-    access: '/home',
-    keywords: 'demo view simulate simulation what if scenario good bad slow months season present presentation test',
-    blocks: [
-      {
-        kind: 'steps',
-        items: [
-          'On Home, choose Good months or Slow months beside Demo view.',
-          'Open any page. Bookings, packages, expenses, reports and the forecast all show that season.',
-          'Choose Actual in the banner to go back to the real records.',
-        ],
-      },
-      {
-        kind: 'list',
-        items: [
-          'The bookings are made up from your own records: steady growth for Good months, a steady fall for Slow months.',
-          'The forecast is the same Holt-Winters method, run on the made-up months.',
-          'Nothing can be saved in the demo view, and files you download from it are named demo.',
-        ],
-      },
-    ],
-    related: ['read-forecast'],
   },
   {
     id: 'forecast-accuracy',
@@ -337,7 +310,7 @@ export const helpTopics: HelpTopic[] = [
       {
         kind: 'steps',
         items: [
-          'On Expenses, open What the coming months could leave after costs, below the list.',
+          'On Expenses, find the after-costs line at the end of the forecast’s suggestions, and choose Adjust estimate.',
           'Choose how spending is assumed: as a share of revenue, or the same as the same month last year.',
           'For a share, type the percentage to try. The button beside it puts back the share spending took over the last 12 recorded months.',
         ],
@@ -368,7 +341,7 @@ export const helpTopics: HelpTopic[] = [
       {
         kind: 'steps',
         items: [
-          'On Packages, read the Demand outlook band, or choose May run short to list those packages.',
+          'On Packages, read the Demand outlook band, or choose Show them beside May run short to list those packages.',
           'Open a package to read Expected demand: the passengers expected over the next three months, with a range, against its open slots.',
           'Where a price is suggested, choose Use this price to fill it into the package form. Review it and save, or close the form to keep the price as it is.',
         ],
@@ -428,7 +401,7 @@ export const helpTopics: HelpTopic[] = [
         kind: 'steps',
         items: [
           'Save the sheet as a CSV file.',
-          'Choose the three dots above the list (or More, when there is no list yet), then Import from a file, and pick the file.',
+          'Choose the three dots above the list, then Import from a file, and pick the file.',
           'Check the preview: what will be imported, what is already in the system, and any rows that cannot be read. Nothing is saved yet.',
           'Choose Import to add them.',
         ],

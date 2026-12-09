@@ -78,6 +78,9 @@
     --color-series-other: #8A96AC;
     --color-costs: #9AA6BC;
     --color-costs-ink: #7C89A3;
+    /* The empty part of a bar: grey enough on white that the whole bar always shows, so a nearly
+       full bar still has a visible end */
+    --color-track: #C4CCDA;
 
     /* Semantic tints (used sparingly — rules and washes) */
     --tint-primary: rgba(22, 52, 107, 0.08);
@@ -232,8 +235,11 @@ textarea {
     accent-color: var(--color-primary);
 }
 
+/* The scrollbar's room stays reserved, so a filter that shortens the page does not slide
+   everything sideways when the scrollbar goes away. */
 html {
     scrollbar-color: #B7C1D1 transparent;
+    scrollbar-gutter: stable;
 }
 
 .sidebar {
@@ -283,6 +289,7 @@ html {
     grid-template-columns: 232px minmax(0, 1fr);
     min-height: 100vh;
     background: var(--color-bg);
+    transition: grid-template-columns 220ms var(--ease-out);
 }
 
 .main-panel {
@@ -305,15 +312,67 @@ html {
     padding: 20px 12px 16px;
 }
 
+/* The mark, the name with the sidebar's toggle beside it, and the agency's name, which may run
+   under the toggle. */
 .brand {
     flex-shrink: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    padding: 4px 12px 20px;
+    display: grid;
+    grid-template-columns: 34px minmax(0, 1fr) auto;
+    grid-template-areas:
+        'mark name toggle'
+        'mark sub sub';
+    align-items: center;
+    column-gap: 10px;
+    padding: 2px 0 16px 5px;
+}
+
+/* The app icon's line, without its tile: recorded months in white, the forecast in teal. Its
+   centre lines up with the icons below, so it stays put when the sidebar folds. */
+.brand-mark {
+    grid-area: mark;
+    align-self: start;
+    display: grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    border-radius: var(--radius-lg);
+    background: var(--color-shell-raised);
+}
+
+.brand-mark svg {
+    width: 24px;
+    height: 24px;
+}
+
+.sidebar-toggle {
+    grid-area: toggle;
+    display: grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-md);
+    background: transparent;
+    color: var(--color-shell-muted);
+    font-size: 19px;
+    cursor: pointer;
+    transition: background var(--transition-fast), color var(--transition-fast);
+}
+
+.sidebar-toggle:hover {
+    background: rgba(255, 255, 255, 0.08);
+    color: var(--color-shell-text);
+}
+
+.sidebar-toggle:focus-visible {
+    outline: 2px solid var(--color-shell-text);
+    outline-offset: -2px;
 }
 
 .brand-name {
+    grid-area: name;
+    min-width: 0;
     color: #FFFFFF;
     font-family: var(--font-brand);
     font-size: 20px;
@@ -324,10 +383,12 @@ html {
 
 .brand-subtitle {
     /* The agency's name arrives with the signed-in settings; its line is kept so nothing shifts. */
+    grid-area: sub;
     min-height: 1.5em;
     color: var(--color-shell-muted);
     font-size: var(--text-xs);
     line-height: 1.5;
+    overflow-wrap: break-word;
 }
 
 .sidebar-nav {
@@ -515,6 +576,96 @@ html {
     display: none;
 }
 
+/* Folded sidebar: a rail of icons on wide screens. Every icon keeps the place it has when the
+   sidebar is open, so folding only takes the words away. */
+@media (min-width: 1025px) {
+    .sidebar {
+        overflow-x: clip;
+    }
+
+    .nav-label,
+    .sidebar-account-details {
+        white-space: nowrap;
+    }
+
+    .app-shell.sidebar-collapsed {
+        grid-template-columns: 68px minmax(0, 1fr);
+    }
+
+    .sidebar-collapsed .brand {
+        grid-template-columns: 44px;
+        grid-template-areas:
+            'mark'
+            'toggle';
+        justify-items: center;
+        row-gap: 12px;
+        padding: 2px 0 16px;
+    }
+
+    .sidebar-collapsed .brand-name,
+    .sidebar-collapsed .brand-subtitle,
+    .sidebar-collapsed .sidebar-search kbd {
+        display: none;
+    }
+
+    .sidebar-collapsed .sidebar-toggle {
+        width: 40px;
+        height: 36px;
+        margin: 0;
+    }
+
+    .sidebar-collapsed .sidebar-search {
+        justify-content: center;
+        width: 44px;
+        min-height: 40px;
+        margin: 0 0 12px;
+        padding: 0;
+    }
+
+    .sidebar-collapsed .nav-label,
+    .sidebar-collapsed .sidebar-account-details {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        white-space: nowrap;
+    }
+
+    .sidebar-collapsed .sidebar-account-identity {
+        justify-content: center;
+        padding: 4px 0 8px;
+    }
+}
+
+/* The label beside a folded sidebar's icon. */
+.rail-tip {
+    position: fixed;
+    left: 76px;
+    z-index: var(--z-tooltip);
+    max-width: 280px;
+    padding: 6px 10px;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: var(--radius-md);
+    background: var(--color-shell);
+    box-shadow: 0 6px 18px rgba(14, 34, 71, 0.24);
+    color: var(--color-on-shell);
+    font-size: var(--text-sm);
+    font-weight: 600;
+    line-height: 1.35;
+    white-space: nowrap;
+    pointer-events: none;
+    transform: translateY(-50%);
+    animation: rail-tip-in 140ms var(--ease-out);
+}
+
+@keyframes rail-tip-in {
+    from {
+        opacity: 0;
+        transform: translate(-4px, -50%);
+    }
+}
+
 /* Page header: the page name and its actions, nothing else */
 .page-header {
     display: flex;
@@ -540,6 +691,41 @@ html {
     align-items: center;
     flex-wrap: wrap;
     gap: 8px;
+}
+
+/* Wide screens: the sidebar marks the page, so its name is kept for screen readers only and the page
+   starts with its own content. What is left of the header is the page's actions, if it has any,
+   on the right. */
+@media (min-width: 1025px) {
+    .page-header {
+        padding: 24px 0 0;
+    }
+
+    .page-header.has-actions {
+        justify-content: flex-end;
+        padding-bottom: 16px;
+    }
+
+    .page-title {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        margin: -1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        white-space: nowrap;
+        border: 0;
+    }
+}
+
+/* A list's own actions close its row of tools: its options, then the button that adds to it. */
+.list-actions {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 8px;
+    margin-left: auto;
 }
 
 @media (max-width: 1024px) {
@@ -1145,6 +1331,32 @@ html {
     overscroll-behavior-x: contain;
 }
 
+/* A table is drawn as one: an outline around it, a shaded heading row, and light lines between
+   columns, so it reads as a table rather than loose rows on a white panel. */
+.dss-table-frame,
+.table-scroll {
+    border: 1px solid var(--color-border-strong);
+    border-radius: var(--radius-md);
+}
+
+.dss-table thead th {
+    background: var(--color-surface-sunken);
+    color: var(--color-text-secondary);
+    font-weight: 600;
+}
+
+.dss-table th + th,
+.dss-table th + td,
+.dss-table td + td,
+.dss-table td + th {
+    border-left: 1px solid var(--color-border-subtle);
+}
+
+.dss-table tbody:last-child > tr:last-child > th,
+.dss-table tbody:last-child > tr:last-child > td {
+    border-bottom: 0;
+}
+
 .dss-table {
     width: 100%;
     border-collapse: collapse;
@@ -1234,14 +1446,6 @@ html {
     margin-left: auto;
 }
 
-.records-filters,
-.category-chips {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px;
-}
-
 .filter-chip {
     display: inline-flex;
     align-items: center;
@@ -1283,13 +1487,6 @@ html {
 .filter-chip.active .chip-count,
 .filter-chip[aria-pressed='true'] .chip-count {
     color: var(--color-primary);
-}
-
-.chip-divider {
-    width: 1px;
-    height: 20px;
-    margin: 0 2px;
-    background: var(--color-border);
 }
 
 /* What is on screen, in figures: changes with every filter. */
@@ -1408,35 +1605,6 @@ html {
     outline-offset: 3px;
 }
 
-/* Month headings in a date-ordered list carry that month's subtotals in the same columns. */
-.records-table tr.month-row th,
-.records-table tr.month-row td {
-    padding: 20px 12px 8px;
-    border-bottom: 1px solid var(--color-border-strong);
-    color: var(--color-text-primary);
-    font-size: var(--text-sm);
-    font-weight: 600;
-    text-align: left;
-}
-
-.records-table tr.month-row td.num {
-    text-align: right;
-}
-
-.records-table tr.month-row .month-count {
-    color: var(--color-text-muted);
-    font-weight: 500;
-}
-
-.records-table tbody tr.month-row:hover {
-    background: none;
-}
-
-.records-table tbody:first-of-type tr.month-row th,
-.records-table tbody:first-of-type tr.month-row td {
-    padding-top: 10px;
-}
-
 .sort-button {
     display: inline-flex;
     align-items: center;
@@ -1505,10 +1673,10 @@ th.num .sort-button {
     text-decoration-color: var(--color-text-faint);
 }
 
-/* Tablets and phones: search and the list's options share a row, the period and sort the next. */
+/* Tablets and phones: search and the list's actions share a row, the period and sort the next. */
 @media (max-width: 860px) {
     .records-tools .search-field {
-        flex: 1 1 calc(100% - 80px);
+        flex: 1 1 200px;
         min-width: 0;
         max-width: none;
         order: -1;
@@ -1542,58 +1710,11 @@ th.num .sort-button {
     }
 }
 
-/* Phones: a row of filters scrolls sideways instead of stacking three deep. */
-@media (max-width: 640px) {
-    .records-filters,
-    .category-chips {
-        flex-wrap: nowrap;
-        overflow-x: auto;
-        margin-inline: -16px;
-        padding: 2px 32px 2px 16px;
-        scrollbar-width: none;
-        -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
-        mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
-    }
-
-    .records-filters::-webkit-scrollbar,
-    .category-chips::-webkit-scrollbar {
-        display: none;
-    }
-
-    .records-filters .filter-chip,
-    .category-chips .filter-chip,
-    .chip-divider {
-        flex: none;
-    }
-}
-
 /* Phones: one record per row, the figure that matters on the right. */
 .record-list {
     margin: -4px -16px 0;
     padding: 0;
     list-style: none;
-}
-
-.record-list-month {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 12px;
-    padding: 18px 16px 6px;
-    border-bottom: 1px solid var(--color-border-strong);
-    color: var(--color-text-primary);
-    font-size: var(--text-sm);
-    font-weight: 600;
-}
-
-.record-list-month:first-child {
-    padding-top: 6px;
-}
-
-.record-list-month span:last-child {
-    color: var(--color-text-muted);
-    font-weight: 500;
-    font-variant-numeric: lining-nums tabular-nums;
 }
 
 .record-item {
@@ -1734,99 +1855,1118 @@ th.num .sort-button {
 }
 
 /* ============================================================
-   Record panels and forms in drawers
+   Ledger pages — Expenses first, then Bookings and Packages
+   One panel in four bands, each with one job: the tools (search,
+   period, options) on one row; two figures for what is on show;
+   the category split; then the records a month at a time, every
+   month folded to one line until it is opened.
    ============================================================ */
 
-/* Record panels: every record opens the same way. A heading with the figure that matters,
-   its states, quick updates, the details, then the change history. Edit is in the footer. */
-.record-detail {
+.ledger {
+    container: ledger / inline-size;
     display: grid;
-    gap: 20px;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 18px;
 }
 
-.detail-head {
-    display: grid;
-    gap: 4px;
+/* On a desktop panel too narrow for every tool in one row (the search, the period and its line of
+   dates, Bookings' package picker, then the list's options and add button), the line of dates gives
+   way first: the period's own name already says which it is. Narrower still, the package picker moves
+   under the search, so the list's actions keep their place at the end of the first row. Tablets give
+   the period a row of its own instead. */
+@media (min-width: 861px) {
+    @container ledger (max-width: 999px) {
+        .ledger-tools:has(.ledger-pick) .period-select .period-caption {
+            display: none;
+        }
+    }
+
+    @container ledger (max-width: 869px) {
+        .ledger-tools .ledger-pick {
+            order: 5;
+            flex: 0 1 280px;
+        }
+    }
+
+    @container ledger (max-width: 779px) {
+        .ledger-tools .period-select .period-caption {
+            display: none;
+        }
+    }
 }
 
-.detail-name {
-    color: var(--color-text-primary);
-    font-size: var(--text-lg);
-    font-weight: 650;
-    letter-spacing: -0.01em;
-    line-height: 1.25;
-    overflow-wrap: anywhere;
-}
-
-.detail-sub {
-    color: var(--color-text-secondary);
-    font-size: var(--text-base);
-}
-
-.detail-figure {
+.ledger-tools {
     display: flex;
     flex-wrap: wrap;
-    align-items: baseline;
-    gap: 4px 12px;
-    margin-top: 10px;
-    color: var(--color-text-muted);
-    font-size: var(--text-sm);
+    align-items: center;
+    gap: 8px 10px;
 }
 
-.detail-figure strong {
+.ledger-tools .search-field {
+    flex: 1 1 180px;
+    width: auto;
+    min-width: 0;
+    max-width: none;
+}
+
+/* Packages has nothing but the search above its figures: on a wide panel it keeps a search's width. */
+@media (min-width: 861px) {
+    .ledger-tools.is-search-only .search-field {
+        flex: 0 1 420px;
+    }
+}
+
+.ledger-tools-end {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-left: auto;
+}
+
+/* Phones' order picker: an icon the size of the menu button, the native list on tap. */
+.ledger-sort {
+    position: relative;
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 38px;
+    height: 38px;
+    border: 1px solid var(--color-border-strong);
+    border-radius: var(--radius-md);
+    background: var(--color-surface);
+    color: var(--color-text-secondary);
+    font-size: 17px;
+}
+
+.ledger-sort:hover {
+    background: var(--color-surface-hover);
+    color: var(--color-text-primary);
+}
+
+.ledger-sort select {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    opacity: 0;
+    cursor: pointer;
+}
+
+.ledger-sort:focus-within {
+    border-color: var(--color-ring);
+    box-shadow: var(--focus-ring);
+}
+
+/* A filter picker in the tools row, such as Bookings' package: its icon, then the choice. Once
+   something is picked it is tinted, as a picked card is, so a narrowed list never goes unnoticed. */
+.ledger-pick {
+    position: relative;
+    display: flex;
+    flex: 0 1 210px;
+    min-width: 0;
+}
+
+.ledger-pick-icon {
+    position: absolute;
+    top: 50%;
+    left: 11px;
+    z-index: 1;
+    color: var(--color-text-muted);
+    font-size: 16px;
+    transform: translateY(-50%);
+    pointer-events: none;
+}
+
+.ledger-pick select {
+    width: 100%;
+    min-width: 0;
+    padding-left: 34px;
+    text-overflow: ellipsis;
+    cursor: pointer;
+}
+
+.ledger-pick.is-set select {
+    border-color: var(--tone-primary-border);
+    background: var(--tone-primary-surface);
+    color: var(--color-primary);
+    font-weight: 600;
+}
+
+.ledger-pick.is-set select:hover {
+    border-color: var(--color-primary);
+}
+
+.ledger-pick.is-set .ledger-pick-icon {
+    color: var(--color-primary);
+}
+
+/* The figures and what they are made of, under the tools: one framed block, drawn like the table
+   under it, rather than a box for each figure. The figures fill its first row and the cards that
+   filter by step, category or level its second; the rows share their dividers, so the second figure
+   starts exactly where the third card does. The block is a size container: the room it has, not the
+   window, decides how its parts sit. */
+.ledger-summary {
+    container: ledger-summary / inline-size;
+    display: grid;
+    overflow: hidden;
+    border: 1px solid var(--color-border-strong);
+    border-radius: var(--radius-md);
+    background: var(--color-surface);
+}
+
+/* The figures' row is softly shaded: they are the totals, and the white cells under them the choices. */
+.ledger-stats {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    background: var(--color-surface-hover);
+}
+
+/* Packages has three level cards under its figures, so the figures sit on thirds: the first over two
+   cards, the second over the third. Without a second figure the first takes the row. */
+.ledger-stats.is-thirds {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.ledger-stat.is-wide {
+    grid-column: span 2;
+}
+
+.ledger-stat.is-full {
+    grid-column: 1 / -1;
+}
+
+/* A figure: its name with its one action beside it, the figure, then a short note. The action keeps
+   its place when there is none, so the block never changes height as the filters change. */
+.ledger-stat {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+        "label action"
+        "figure figure"
+        "note note";
+    align-items: center;
+    column-gap: 10px;
+    min-width: 0;
+    padding: 10px 12px 12px 16px;
+    transition: background var(--transition-fast), box-shadow var(--transition-fast);
+}
+
+.ledger-stat + .ledger-stat {
+    border-left: 1px solid var(--color-border);
+}
+
+/* The figure whose filter is on: tinted and outlined, as a picked cell under it is. */
+.ledger-stat.is-active {
+    background: var(--tone-primary-surface);
+    box-shadow: inset 0 0 0 2px var(--color-primary);
+}
+
+.ledger-stat-label {
+    grid-area: label;
+    min-width: 0;
+    color: var(--color-text-secondary);
+    font-size: var(--text-sm);
+    font-weight: 500;
+}
+
+.ledger-stat-action {
+    grid-area: action;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    min-height: 30px;
+}
+
+.ledger-stat-figure {
+    grid-area: figure;
+    margin-top: 2px;
+    overflow: hidden;
     color: var(--color-text-primary);
     font-size: var(--text-xl);
     font-weight: 650;
+    line-height: 1.2;
     letter-spacing: -0.015em;
+    font-variant-numeric: lining-nums tabular-nums;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* A count's word after its figure ("3 packages"), quieter than the figure. */
+.ledger-stat-unit {
+    color: var(--color-text-muted);
+    font-size: var(--text-md);
+    font-weight: 500;
+    letter-spacing: 0;
+}
+
+/* A figure still on its way, such as the forecast's. */
+.ledger-stat-figure.is-waiting {
+    color: var(--color-text-faint);
+}
+
+.ledger-stat-note {
+    grid-area: note;
+    display: flex;
+    align-items: center;
+    min-height: 22px;
+    color: var(--color-text-muted);
+    font-size: var(--text-sm);
     font-variant-numeric: lining-nums tabular-nums;
 }
 
-.detail-figure strong.struck {
+.ledger-stat-note .record-badge {
+    font-size: var(--text-sm);
+}
+
+/* A note of several parts ("196 bookings · 3,073 passengers"): one line where there is room, one
+   part a line in a narrow tile, so a part never breaks across two lines. */
+.ledger-stat-sep {
+    padding: 0 0.4em;
+}
+
+/* The band's actions are buttons, not links: small, bordered, with an icon saying what they do.
+   The accent one narrows the list; the plain ones undo a filter. */
+.ledger-chip {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 6px;
+    height: 30px;
+    padding: 0 11px 0 9px;
+    border: 1px solid var(--color-border-strong);
+    border-radius: var(--radius-md);
+    background: var(--color-surface);
+    box-shadow: 0 1px 1px rgba(20, 33, 61, 0.05);
+    color: var(--color-text-primary);
+    font: inherit;
+    font-size: var(--text-sm);
+    font-weight: 500;
+    line-height: 1;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast);
+}
+
+.ledger-chip .ui-icon {
+    flex: none;
+    color: var(--color-text-muted);
+    font-size: 14px;
+}
+
+.ledger-chip:hover {
+    border-color: var(--color-text-faint);
+    background: var(--color-surface-hover);
+}
+
+.ledger-chip:focus-visible {
+    outline: none;
+    border-color: var(--color-ring);
+    box-shadow: var(--focus-ring);
+}
+
+.ledger-chip.is-accent {
+    border-color: var(--tone-primary-border);
+    background: var(--tone-primary-surface);
+    color: var(--color-primary);
+    font-weight: 600;
+}
+
+.ledger-chip.is-accent .ui-icon {
+    color: var(--color-primary);
+}
+
+.ledger-chip.is-accent:hover {
+    border-color: var(--color-primary);
+    background: var(--color-primary-soft);
+}
+
+/* What the figures are made of: one cell per step, category or level, always the same cells in the
+   same order, so the row never reflows as the filters change. A cell is also that filter: together
+   they read as one set of choices, like a segmented control. The amounts sit in a column of one
+   width, so the bars beside them are the same length from cell to cell. */
+.ledger-split {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    border-top: 1px solid var(--color-border);
+}
+
+.split-card {
+    display: grid;
+    grid-template-columns: 4.6rem minmax(0, 1fr) auto;
+    grid-template-areas:
+        "name name share"
+        "amount track track";
+    align-items: center;
+    gap: 5px 10px;
+    min-width: 0;
+    padding: 10px 14px 12px 16px;
+    border: 0;
+    background: var(--color-surface);
+    color: var(--color-text-primary);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition: background var(--transition-fast), box-shadow var(--transition-fast);
+}
+
+.split-card + .split-card {
+    border-left: 1px solid var(--color-border);
+}
+
+.split-card:hover {
+    background: var(--color-surface-hover);
+}
+
+/* The block clips its corners, so the ring sits inside the cell. */
+.split-card:focus-visible {
+    outline: 2px solid var(--color-ring);
+    outline-offset: -2px;
+}
+
+.split-name {
+    grid-area: name;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--color-text-secondary);
+    font-size: var(--text-sm);
+    font-weight: 500;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.split-share {
+    grid-area: share;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    min-height: 18px;
+    color: var(--color-text-muted);
+    font-size: var(--text-xs);
+    font-variant-numeric: lining-nums tabular-nums;
+    white-space: nowrap;
+}
+
+.split-clear {
+    color: var(--color-primary);
+    font-size: 14px;
+}
+
+.split-amount {
+    grid-area: amount;
+    color: var(--color-text-primary);
+    font-size: var(--text-md);
+    font-weight: 650;
+    line-height: 1.25;
+    letter-spacing: -0.01em;
+    font-variant-numeric: lining-nums tabular-nums;
+    white-space: nowrap;
+}
+
+.split-track {
+    grid-area: track;
+    height: 6px;
+    overflow: hidden;
+    border-radius: var(--radius-pill);
+    background: var(--color-track);
+}
+
+.split-fill {
+    display: block;
+    height: 100%;
+    min-width: 3px;
+    border-radius: inherit;
+    background: var(--color-series-1);
+    transition: opacity var(--transition-normal);
+}
+
+/* The picked cell: tinted and outlined in the brand colour, with a cross where its share was to show
+   a second click lets it go. The others step back. */
+.split-card[aria-pressed='true'] {
+    background: var(--tone-primary-surface);
+    box-shadow: inset 0 0 0 2px var(--color-primary);
+}
+
+.split-card[aria-pressed='true'] .split-name {
+    color: var(--color-primary);
+    font-weight: 600;
+}
+
+.split-card[aria-pressed='true'] .split-track {
+    background: rgba(22, 52, 107, 0.22);
+}
+
+.split-card.is-dim .split-name,
+.split-card.is-dim .split-amount {
+    color: var(--color-text-muted);
+}
+
+.split-card.is-dim .split-fill {
+    opacity: 0.35;
+}
+
+/* A category with nothing in the expenses shown keeps its card, quietly, and cannot be picked. */
+.split-card:disabled {
+    cursor: default;
+}
+
+.split-card:disabled:hover {
+    background: var(--color-surface);
+}
+
+/* Muted rather than faint, so a ₱0 still reads at a glance. */
+.split-card.is-zero .split-name,
+.split-card.is-zero .split-amount,
+.split-card.is-zero .split-share {
+    color: var(--color-text-muted);
+}
+
+.split-card.is-zero .split-fill {
+    display: none;
+}
+
+/* A wide block has room for each note on its figure's line, on the same baseline, so the figures'
+   row is no taller than it needs to be. A note of several parts wraps whole parts. */
+@container ledger-summary (min-width: 1000px) {
+    .ledger-stat {
+        grid-template-columns: auto minmax(0, 1fr) auto;
+        grid-template-areas:
+            "label label action"
+            "figure note note";
+        column-gap: 14px;
+    }
+
+    .ledger-stat-figure,
+    .ledger-stat-note {
+        align-self: baseline;
+    }
+
+    .ledger-stat-note {
+        flex-wrap: wrap;
+        min-height: 0;
+    }
+}
+
+/* Packages on a tablet: its second figure has a third of the block, so its button drops its icon and
+   the figure's name keeps to one line. */
+@container ledger-summary (min-width: 600px) and (max-width: 729px) {
+    .ledger-stats.is-thirds .ledger-stat:not(.is-wide):not(.is-full) .ledger-chip {
+        padding-inline: 9px;
+    }
+
+    .ledger-stats.is-thirds .ledger-stat:not(.is-wide):not(.is-full) .ledger-chip .ui-icon {
+        display: none;
+    }
+}
+
+/* Narrow: the figures keep their row, each action moves under its note, and the cards become one
+   sideways row that scrolls inside the block. */
+@container ledger-summary (max-width: 599px) {
+    .ledger-stat {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-areas:
+            "label"
+            "figure"
+            "note"
+            "action";
+        padding: 10px 12px 12px 16px;
+    }
+
+    .ledger-stat-label {
+        min-height: 20px;
+    }
+
+    .ledger-stat-action {
+        justify-content: flex-start;
+        min-height: 36px;
+        margin-top: 6px;
+    }
+
+    .ledger-stat-action .ledger-chip {
+        justify-content: center;
+        width: 100%;
+        height: 36px;
+        padding-inline: 8px;
+    }
+
+    .ledger-stat-figure {
+        font-size: clamp(16px, 6cqi, var(--text-lg));
+    }
+
+    .ledger-stats.is-thirds {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .ledger-stat.is-wide {
+        grid-column: auto;
+    }
+
+    /* A tile alone on its row has the room for its wide layout: action beside the name, note on one line. */
+    .ledger-stat.is-full {
+        grid-template-columns: minmax(0, 1fr) auto;
+        grid-template-areas:
+            "label action"
+            "figure figure"
+            "note note";
+    }
+
+    .ledger-stat.is-full .ledger-stat-action {
+        justify-content: flex-end;
+        min-height: 30px;
+        margin-top: 0;
+    }
+
+    .ledger-stat.is-full .ledger-stat-action .ledger-chip {
+        width: auto;
+        height: 30px;
+        padding: 0 11px 0 9px;
+    }
+
+    .ledger-stat.is-full .ledger-stat-parts {
+        flex-direction: row;
+        align-items: center;
+    }
+
+    .ledger-stat.is-full .ledger-stat-sep {
+        display: inline;
+    }
+
+    .ledger-stat-parts {
+        flex-direction: column;
+        align-items: flex-start;
+    }
+
+    .ledger-stat-sep {
+        display: none;
+    }
+
+    .ledger-split {
+        display: flex;
+        overflow-x: auto;
+        padding-right: 28px;
+        scrollbar-width: none;
+        -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+        mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+    }
+
+    .ledger-split::-webkit-scrollbar {
+        display: none;
+    }
+
+    .split-card {
+        flex: 0 0 172px;
+    }
+}
+
+/* The narrowest: one tile above the other, each with its action back beside its name. */
+@container ledger-summary (max-width: 279px) {
+    .ledger-stats,
+    .ledger-stats.is-thirds {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .ledger-stat {
+        grid-template-columns: minmax(0, 1fr) auto;
+        grid-template-areas:
+            "label action"
+            "figure figure"
+            "note note";
+    }
+
+    .ledger-stat + .ledger-stat {
+        border-top: 1px solid var(--color-border);
+        border-left: 0;
+    }
+
+    .ledger-stat-action {
+        margin-top: 0;
+    }
+}
+
+.records-empty-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 6px;
+}
+
+.ledger .records-table {
+    margin-top: 0;
+}
+
+/* A month folded to one line. The chevron sits in the tick-box column and the month name lines up
+   with the dates; every count badge starts at the same place; the month's total sits in the Amount
+   column, labelled, so it never reads as one more expense. */
+.records-table tr.month-bar-row {
+    cursor: pointer;
+}
+
+.records-table tr.month-bar-row > th,
+.records-table tr.month-bar-row > td {
+    padding: 6px 12px;
+    border-top: 1px solid var(--color-border);
+    border-bottom: 0;
+    background: var(--color-surface);
+    color: var(--color-text-primary);
+    font-size: var(--text-base);
+    font-weight: 600;
+    text-align: left;
+    white-space: nowrap;
+}
+
+.records-table tbody:first-of-type tr.month-bar-row > * {
+    border-top: 0;
+}
+
+/* A month reads as one line: no dividers between its parts. Its totals still sit under their
+   column headings. */
+.records-table tr.month-bar-row > * + * {
+    border-left-color: transparent;
+}
+
+.records-table tr.month-bar-row:hover > * {
+    background: var(--color-surface-hover);
+}
+
+.records-table tbody.is-open tr.month-bar-row > * {
+    border-bottom: 1px solid var(--color-border);
+    background: var(--tone-neutral-surface);
+}
+
+.records-table tbody.is-open tr.month-bar-row:hover > * {
+    background: var(--color-surface-sunken);
+}
+
+.month-bar-lead {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+/* Bookings' month line has two totals, passengers and revenue, so "Total" is said once, at the end
+   of the line, just before them. */
+.month-bar-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.month-bar-head .month-bar-label {
+    margin-right: 0;
+}
+
+.month-bar-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 27px;
+    min-height: 26px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.month-bar-toggle:hover .month-bar-name {
+    color: var(--color-primary);
+}
+
+.month-bar-name {
+    min-width: 8.6em;
+}
+
+.month-bar-chevron {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    color: var(--color-text-muted);
+    transition: transform var(--transition-fast);
+}
+
+[aria-expanded='true'] > .month-bar-chevron {
+    transform: rotate(90deg);
+}
+
+.count-badge {
+    display: inline-flex;
+    align-items: center;
+    height: 22px;
+    padding: 0 9px;
+    border-radius: var(--radius-pill);
+    background: var(--color-surface-sunken);
+    color: var(--color-text-secondary);
+    font-size: var(--text-xs);
+    font-weight: 500;
+    line-height: 1;
+    font-variant-numeric: lining-nums tabular-nums;
+    white-space: nowrap;
+}
+
+/* An open month's line is shaded, so its badge turns white to stay a badge rather than vanish. */
+.records-table tbody.is-open .count-badge {
+    background: var(--color-surface);
+}
+
+/* Right-aligned, so a month's total lines up with the figures in its column. */
+.records-table tr.month-bar-row > td.month-bar-total {
+    text-align: right;
+    font-weight: 650;
+    font-variant-numeric: lining-nums tabular-nums;
+}
+
+.month-bar-label {
+    margin-right: 4px;
+    color: var(--color-text-muted);
+    font-size: var(--text-xs);
+    font-weight: 500;
+}
+
+/* A record's name wraps between words, never inside one: a narrow table takes width from the
+   notes instead of splitting "Marketing" across two lines. */
+.ledger .row-open {
+    overflow-wrap: break-word;
+}
+
+/* Phones: the months as a list of bars, each opening to its expenses. Packages, which have no months,
+   keep their list in the same frame. */
+.ledger-months,
+.ledger-list {
+    overflow: hidden;
+    border: 1px solid var(--color-border-strong);
+    border-radius: var(--radius-md);
+}
+
+.ledger-month + .ledger-month {
+    border-top: 1px solid var(--color-border);
+}
+
+.month-bar {
+    display: grid;
+    grid-template-columns: 16px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    min-height: 56px;
+    padding: 9px 14px;
+    border: 0;
+    background: var(--color-surface);
+    color: var(--color-text-primary);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition: background var(--transition-fast);
+}
+
+.month-bar:hover,
+.month-bar:active {
+    background: var(--color-surface-hover);
+}
+
+.month-bar:focus-visible {
+    outline: 2px solid var(--color-ring);
+    outline-offset: -2px;
+}
+
+.ledger-month.is-open .month-bar {
+    border-bottom: 1px solid var(--color-border);
+    background: var(--tone-neutral-surface);
+}
+
+.month-bar-text {
+    display: grid;
+    gap: 1px;
+    min-width: 0;
+}
+
+.month-bar .month-bar-name {
+    min-width: 0;
+    overflow: hidden;
+    font-size: var(--text-md);
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.month-bar-meta {
+    color: var(--color-text-muted);
+    font-size: var(--text-xs);
+    font-variant-numeric: lining-nums tabular-nums;
+}
+
+.month-bar-meta .tone-pending {
+    color: var(--color-warning-ink);
+    font-weight: 600;
+}
+
+.month-bar .month-bar-total {
+    font-size: var(--text-md);
+    font-weight: 650;
+    font-variant-numeric: lining-nums tabular-nums;
+    white-space: nowrap;
+}
+
+/* The end of a month's bar when it says two things: the total, and under it what is still unpaid. */
+.month-bar-end {
+    display: grid;
+    justify-items: end;
+    gap: 1px;
+}
+
+.month-bar-flag {
+    color: var(--color-warning-ink);
+    font-size: var(--text-xs);
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.ledger-months .record-list,
+.ledger-list .record-list {
+    margin: 0;
+}
+
+.ledger-months .record-list li:last-child .record-item,
+.ledger-list .record-list li:last-child .record-item {
+    border-bottom: 0;
+}
+
+/* Tablets and phones: the search and its order picker on the first row, the period and its dates
+   under them. */
+@media (max-width: 860px) {
+    .ledger-tools .search-field {
+        flex: 1 1 0;
+        min-width: 0;
+        order: 1;
+    }
+
+    .ledger-tools-end {
+        order: 2;
+    }
+
+    .ledger-tools .period-select {
+        flex: 1 1 100%;
+        order: 3;
+    }
+
+    .ledger-pick {
+        flex: 1 1 100%;
+        order: 4;
+    }
+
+    .ledger-sort {
+        width: 44px;
+        height: 44px;
+    }
+
+    /* The list's options and add button join the search's row, after the order picker. */
+    .ledger-tools .list-actions {
+        order: 2;
+    }
+}
+
+/* Phones: the list's actions take the first row of its tools, the add button the width the options
+   button leaves. */
+@media (max-width: 640px) {
+    .ledger-tools .list-actions,
+    .records-tools .list-actions {
+        order: 0;
+        flex: 1 1 100%;
+        margin-left: 0;
+    }
+
+    .list-actions .primary-button {
+        flex: 1 1 0;
+        justify-content: center;
+    }
+}
+
+@media (max-width: 640px) {
+    .ledger {
+        gap: 16px;
+    }
+
+    .ledger-summary,
+    .ledger-months,
+    .ledger-list {
+        margin-inline: -16px;
+        border-inline: 0;
+        border-radius: 0;
+    }
+
+    .month-bar {
+        padding-inline: 16px;
+    }
+}
+
+/* ============================================================
+   Record panels and forms in drawers
+   ============================================================ */
+
+/* Record panels: every record opens the same way. The panel's heading names the record, with its
+   code under it. Then one framed summary, drawn like the summaries over the lists: its figures in a
+   shaded first row and, where it has them, its steps or its seats in a row under them. The quick
+   updates sit right under the frame, then the few details the summary does not show, then the
+   longer parts and the change history. Edit is in the footer. */
+.record-detail {
+    display: grid;
+    gap: 16px;
+}
+
+.detail-summary {
+    display: grid;
+    overflow: hidden;
+    border: 1px solid var(--color-border-strong);
+    border-radius: var(--radius-md);
+    background: var(--color-surface);
+}
+
+.detail-cells {
+    display: grid;
+    grid-auto-columns: minmax(0, 1fr);
+    grid-auto-flow: column;
+    margin: 0;
+    background: var(--color-surface-hover);
+}
+
+.detail-cell {
+    display: grid;
+    align-content: start;
+    gap: 2px;
+    min-width: 0;
+    padding: 10px 12px 12px 16px;
+}
+
+.detail-cell + .detail-cell {
+    border-left: 1px solid var(--color-border);
+}
+
+.detail-cell dt {
+    color: var(--color-text-secondary);
+    font-size: var(--text-sm);
+    font-weight: 500;
+    line-height: 20px;
+}
+
+.detail-cell dd {
+    min-width: 0;
+    margin: 0;
+}
+
+/* A sum in the summaries' size; a state, such as how far it is paid, a step smaller on a line of the
+   same height, so the figures of a row stand level. */
+.detail-cell-value {
+    display: flex;
+    align-items: center;
+    min-height: 30px;
+    overflow: hidden;
+    color: var(--color-text-primary);
+    font-size: var(--text-xl);
+    font-weight: 650;
+    line-height: 1.2;
+    letter-spacing: -0.015em;
+    font-variant-numeric: lining-nums tabular-nums;
+    white-space: nowrap;
+}
+
+.detail-cell-value.is-state {
+    font-size: var(--text-md);
+    font-weight: 600;
+    letter-spacing: 0;
+}
+
+.detail-cell-value .record-badge {
+    gap: 8px;
+    color: inherit;
+    font-size: inherit;
+    font-weight: inherit;
+}
+
+/* A voided record's sum, struck through: kept, but counted nowhere. */
+.detail-cell-value .struck {
     color: var(--color-text-muted);
     text-decoration: line-through;
     text-decoration-color: var(--color-text-faint);
 }
 
-.detail-states {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px 24px;
-    margin: 6px 0 0;
-}
-
-.detail-states > div {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    line-height: 20px;
-}
-
-.detail-states dt {
+.detail-cell-note {
     color: var(--color-text-muted);
     font-size: var(--text-sm);
     line-height: 20px;
+    font-variant-numeric: lining-nums tabular-nums;
 }
 
-.detail-states dd {
-    margin: 0;
+/* A row under the figures, inside the same frame: a booking's steps, a package's seats, what an
+   account's access allows. */
+.detail-band {
+    padding: 12px 16px 14px;
+    border-top: 1px solid var(--color-border);
 }
 
-.detail-states .record-badge {
-    color: var(--color-text-primary);
+.detail-band-text {
+    color: var(--color-text-secondary);
     font-size: var(--text-sm);
-    line-height: 20px;
-    vertical-align: top;
+    line-height: 1.5;
 }
 
-.detail-quick {
+/* Quick updates: one row of small buttons under the summary. Any that are seldom needed share a menu
+   at the row's end, so the row stays on one line. */
+.detail-actions {
     display: flex;
     flex-wrap: wrap;
+    align-items: center;
     gap: 8px;
-    margin-top: -6px;
+    margin-top: -4px;
 }
 
-.detail-quick .ui-icon {
+.detail-actions .ui-icon {
     font-size: 16px;
+}
+
+/* The menu's button matches the small buttons beside it; on touch screens all of them grow to 44px. */
+@media (min-width: 861px) {
+    .detail-actions .action-menu.is-compact .action-menu-trigger {
+        width: 31px;
+        height: 31px;
+        min-height: 31px;
+    }
+}
+
+.detail-actions > .detail-note {
+    flex-basis: 100%;
+}
+
+/* The longer parts of a panel, such as who booked a package and the change history: each under a
+   thin rule, with a heading of one size and, where it has one, a short count at the right. */
+.record-detail > section {
+    padding-top: 14px;
+    border-top: 1px solid var(--color-border-subtle);
+}
+
+.detail-section-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 2px 12px;
+}
+
+.detail-section-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--color-text-primary);
+    font-size: var(--text-base);
+    font-weight: 600;
+}
+
+.detail-section-aside {
+    color: var(--color-text-muted);
+    font-size: var(--text-sm);
+    font-variant-numeric: lining-nums tabular-nums;
 }
 
 .detail-voided {
@@ -1866,19 +3006,14 @@ th.num .sort-button {
     text-underline-offset: 3px;
 }
 
-.detail-links {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px 20px;
-}
-
 .detail-note {
     color: var(--color-text-muted);
     font-size: var(--text-sm);
     line-height: 1.5;
 }
 
-/* Slots on a package: sold in navy, reserved in amber, what is left stays open. */
+/* Slots on a package: sold in navy, on hold in amber, and what is left in grey. Most packages are
+   mostly sold, so the grey end is what shows the whole bar. */
 .slot-meter {
     display: flex;
     width: 100%;
@@ -1886,17 +3021,19 @@ th.num .sort-button {
     height: 6px;
     overflow: hidden;
     border-radius: var(--radius-pill);
-    background: var(--color-surface-sunken);
+    background: var(--color-track);
 }
 
 .slot-sold {
     background: var(--color-primary);
 }
 
+/* On hold: the seats of bookings not confirmed yet. */
 .slot-reserved {
     background: var(--color-warning);
 }
 
+/* The details the summary does not show: a label and its value a row, with a rule between rows. */
 .detail-list {
     display: grid;
     margin: 0;
@@ -1904,11 +3041,15 @@ th.num .sort-button {
 
 .detail-list > div {
     display: grid;
-    grid-template-columns: minmax(110px, 34%) minmax(0, 1fr);
+    grid-template-columns: minmax(104px, 32%) minmax(0, 1fr);
     gap: 12px;
-    padding: 9px 0;
-    border-bottom: 1px solid var(--color-border-subtle);
+    padding: 7px 0;
     font-size: var(--text-base);
+    line-height: 1.45;
+}
+
+.detail-list > div + div {
+    border-top: 1px solid var(--color-border-subtle);
 }
 
 .detail-list dt {

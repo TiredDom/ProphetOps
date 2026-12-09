@@ -57,7 +57,9 @@ export function resolvePeriod(key: PeriodKey, today: string, from = '', to = '')
   if (key === 'custom') {
     const start = isIsoDate(from) ? from : '';
     const end = isIsoDate(to) ? to : '';
-    return start || end ? { from: start, to: end } : null;
+    if (!start && !end) return null;
+    // Dates written the wrong way round (an address edited by hand) still mean the days between them.
+    return start && end && start > end ? { from: end, to: start } : { from: start, to: end };
   }
   if (key === 'all' || !isIsoDate(today)) return null;
 
@@ -74,6 +76,73 @@ export function resolvePeriod(key: PeriodKey, today: string, from = '', to = '')
     default:
       return null;
   }
+}
+
+/** Days between two dates, end minus start. */
+function dayNumber(value: string): number {
+  const [y, m, d] = parts(value);
+  return Date.UTC(y, m - 1, d) / 86_400_000;
+}
+
+function addDays(value: string, days: number): string {
+  const [y, m, d] = parts(value);
+  return iso(y, m, d + days);
+}
+
+/** The day before a date. */
+export function dayBefore(value: string): string {
+  return isIsoDate(value) ? addDays(value, -1) : '';
+}
+
+/** How many days a closed range covers, both ends counted; 0 when it is open or runs backwards. */
+export function dayCount(range: DateRange): number {
+  if (!isIsoDate(range.from) || !isIsoDate(range.to) || range.from > range.to) return 0;
+  return dayNumber(range.to) - dayNumber(range.from) + 1;
+}
+
+/** The number of whole calendar months a range covers, or 0 when it starts or ends mid-month. */
+export function wholeMonths(range: DateRange): number {
+  if (!isIsoDate(range.from) || !isIsoDate(range.to) || range.from > range.to) return 0;
+  const [fy, fm, fd] = parts(range.from);
+  const [ty, tm, td] = parts(range.to);
+  if (fd !== 1 || td !== daysIn(ty, tm)) return 0;
+  return (ty - fy) * 12 + (tm - fm) + 1;
+}
+
+/**
+ * The same length of time just before (-1) or after (+1) a range: a month steps a month, three
+ * months step three, a year steps a year, and any other closed range steps by its own number of
+ * days. A range open at either end has nothing to step by, so it gives null.
+ */
+export function shiftRange(range: DateRange | null, direction: -1 | 1): DateRange | null {
+  if (!range || !isIsoDate(range.from) || !isIsoDate(range.to) || range.from > range.to) return null;
+  const months = wholeMonths(range);
+  if (months > 0) {
+    const [fy, fm] = parts(range.from);
+    const start = fm + direction * months;
+    return { from: monthStart(fy, start), to: monthEnd(fy, start + months - 1) };
+  }
+  const days = dayNumber(range.to) - dayNumber(range.from) + 1;
+  return { from: addDays(range.from, direction * days), to: addDays(range.to, direction * days) };
+}
+
+/** The named period a range is exactly equal to today, if any, so a stepped range reads as "This month". */
+export function matchingPeriod(range: DateRange, today: string): PeriodKey | null {
+  for (const key of ['month', 'last-month', 'quarter', 'year'] as const) {
+    const named = resolvePeriod(key, today);
+    if (named && named.from === range.from && named.to === range.to) return key;
+  }
+  return null;
+}
+
+/** Words for a step: "month", "3 months", "year", "7 days". */
+export function stepName(range: DateRange): string {
+  const months = wholeMonths(range);
+  if (months === 1) return 'month';
+  if (months === 12 && range.from.endsWith('-01-01')) return 'year';
+  if (months > 1) return `${months} months`;
+  const days = dayNumber(range.to) - dayNumber(range.from) + 1;
+  return days === 1 ? 'day' : `${days} days`;
 }
 
 export function inRange(date: string, range: DateRange | null): boolean {
@@ -120,6 +189,8 @@ export function describeRange(range: DateRange | null): string {
   const { from, to } = range;
   if (from && !to) return `From ${formatDate(from)}`;
   if (!from && to) return `Until ${formatDate(to)}`;
+  // A single day is that day, not "Dec 6–6, 2026".
+  if (from === to) return formatDate(from);
 
   const [fy, fm, fd] = parts(from);
   const [ty, tm, td] = parts(to);
@@ -132,4 +203,27 @@ export function describeRange(range: DateRange | null): string {
     return `${monthNames[fm - 1]} ${fd} – ${monthNames[tm - 1]} ${td}, ${fy}`;
   }
   return `${formatDate(from)} – ${formatDate(to)}`;
+}
+
+/**
+ * A closed range by its exact days, for the line beside a named period: "Dec 1–31, 2026",
+ * "Oct 1 – Dec 31, 2026", "Jul 5, 2023 – Jun 12, 2026". An open or unreadable range gives ''.
+ */
+export function spellRange(range: DateRange | null): string {
+  if (!range || !isIsoDate(range.from) || !isIsoDate(range.to)) return '';
+  if (range.from === range.to) return formatDate(range.from);
+  const [fy, fm, fd] = parts(range.from);
+  const [ty, tm, td] = parts(range.to);
+  if (fy === ty) {
+    if (fm === tm) return `${monthNames[fm - 1]} ${fd}–${td}, ${fy}`;
+    return `${monthNames[fm - 1]} ${fd} – ${monthNames[tm - 1]} ${td}, ${fy}`;
+  }
+  return `${formatDate(range.from)} – ${formatDate(range.to)}`;
+}
+
+/** The whole month a date falls in. */
+export function monthOf(value: string): DateRange | null {
+  if (!isIsoDate(value)) return null;
+  const [y, m] = parts(value);
+  return { from: monthStart(y, m), to: monthEnd(y, m) };
 }

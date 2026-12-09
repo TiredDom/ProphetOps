@@ -163,67 +163,90 @@ public sealed record ForecastFacts(
 /// available, and it is what is shown whenever the optional writing service is off or fails.
 public static class ForecastWording
 {
+    /// Written for the people who run the agency, not for statisticians: amounts rounded the way
+    /// Home shows them (₱2.10M), no "80% range" or "average error", and each comparison saying what
+    /// it is set against. Every figure is still one of the forecast's own.
     public static (string Summary, IReadOnlyList<string> Points) Write(ForecastFacts facts)
     {
         var first = facts.Months[0].Month;
         var last = facts.Months[^1].Month;
-        var (subject, verb) = facts.Measure switch
+        var (subject, verb, pronoun) = facts.Measure switch
         {
-            DemandMeasure.Bookings => ("Bookings", "are"),
-            DemandMeasure.Passengers => ("Passenger numbers", "are"),
-            _ => ("Booking revenue", "is"),
+            DemandMeasure.Bookings => ("Bookings", "are", "they come"),
+            DemandMeasure.Passengers => ("Passenger numbers", "are", "they come"),
+            _ => ("Booking revenue", "is", "it comes"),
         };
-        var change = ForecastFacts.Percent(Math.Abs(facts.ChangePercent));
-        var movement = facts.Direction switch
+
+        var change = Math.Round(Math.Abs(facts.ChangePercent), MidpointRounding.AwayFromZero);
+        var recent = $"the six months up to {facts.LastRecordedMonth}";
+        var against = facts.Direction switch
         {
-            "up" => $"forecast to rise about {change} from {first} to {last}, against the last six recorded months,",
-            "down" => $"forecast to fall about {change} from {first} to {last}, against the last six recorded months,",
-            _ => $"forecast to stay about level from {first} to {last},",
+            "up" when change >= 1 => $"about {Whole(change)}% more than {recent}",
+            "down" when change >= 1 => $"about {Whole(change)}% less than {recent}",
+            _ => $"about the same as {recent}",
         };
-        var summary = $"{subject} {verb} {movement} with the highest month {facts.PeakMonth} at about {facts.Amount(facts.PeakValue)}.";
+        var summary =
+            $"{subject} {verb} expected to be highest in {facts.PeakMonth}, at about {Short(facts, facts.PeakValue)}. " +
+            $"From {first} to {last} {pronoun} to about {Short(facts, facts.SixMonthTotal)}, {against}.";
 
         var peak = facts.Months.First(m => m.Month == facts.PeakMonth);
         var points = new List<string>
         {
-            $"Each month comes with an 80% range: for {facts.PeakMonth}, {facts.Amount(peak.Lower)} to {facts.Amount(peak.Upper)}. " +
-            "In about 8 months out of 10 the recorded figure should land inside it.",
-            facts.Measure == DemandMeasure.Revenue
-                ? $"Across the six months that is about {facts.Amount(facts.SixMonthTotal)} in booking revenue, before any costs."
-                : $"Across the six months that is about {facts.Amount(facts.SixMonthTotal)}, counted by booking date.",
+            $"No forecast is exact: {facts.PeakMonth} could come in anywhere from about {Short(facts, peak.Lower)} to {Short(facts, peak.Upper)}. " +
+            "About 8 months in 10 should land inside the likely range shown on the chart.",
         };
 
         if (facts.Test is { } test)
         {
-            var tested = $"Tested on {ForecastFacts.Whole(test.Forecasts)} forecasts of months it had not seen ({test.From} to {test.To})";
+            var tried = $"Tried on {ForecastFacts.Whole(test.Forecasts)} forecasts of past months it had not seen";
+            var landed = $"The actual figure landed inside the likely range {ForecastFacts.Whole(test.InsideRange)} times out of {ForecastFacts.Whole(test.Forecasts)}.";
             points.Add(test.Mape is { } mape && test.SameMonthLastYearMape is { } naive
-                ? $"{tested}, it missed by {ForecastFacts.Percent(mape)} on average, {Against(mape, naive)}, " +
-                  $"and the recorded figure fell inside the range in {test.InsideRange} of them."
-                : $"{tested}, the recorded figure fell inside the range in {test.InsideRange} of them.");
+                ? $"{tried}, it was off by about {Whole(mape)}% on average, {Against(mape, naive)}. {landed}"
+                : $"{tried}: {landed[0..1].ToLowerInvariant()}{landed[1..]}");
         }
         else
         {
-            points.Add("There are not yet enough recorded months to test it on months it had not seen.");
+            points.Add("There are not yet enough recorded months to try it out on past months.");
         }
 
         if (facts.SampleFigures)
             points.Add("These are demonstration figures, not the agency's records.");
         else if (facts.PassedMonths.Count > 0)
-            points.Add($"{Join(facts.PassedMonths)} {(facts.PassedMonths.Count == 1 ? "has" : "have")} already passed with no bookings recorded; recording them brings the forecast up to date.");
+            points.Add($"No bookings are recorded for {MonthSpan(facts.PassedMonths)}, so the forecast is based on bookings up to {facts.LastRecordedMonth}. Record those months to bring it up to date.");
         else
-            points.Add($"It learns from the bookings recorded up to {facts.LastRecordedMonth}.");
+            points.Add($"It is based on the bookings recorded up to {facts.LastRecordedMonth}.");
 
         return (summary, points);
     }
 
-    /// Says which way the comparison went, so a forecast that did worse than the baseline reads so.
+    /// Says which way the comparison went, so a forecast that did worse than the simple guess reads so.
     private static string Against(double mape, double naive)
     {
-        var baseline = $"the {ForecastFacts.Percent(naive)} of repeating the same month last year";
-        if (Math.Round(mape, 1) < Math.Round(naive, 1)) return "less than " + baseline;
-        if (Math.Round(mape, 1) > Math.Round(naive, 1)) return "more than " + baseline;
-        return "the same as " + baseline;
+        var guess = $"simply using last year's figure for the same month (about {Whole(naive)}%)";
+        var (ours, theirs) = (Math.Round(mape, MidpointRounding.AwayFromZero), Math.Round(naive, MidpointRounding.AwayFromZero));
+        if (ours < theirs) return "less than " + guess;
+        if (ours > theirs) return "more than " + guess;
+        return "about the same as " + guess;
     }
 
-    private static string Join(IReadOnlyList<string> names) =>
-        names.Count <= 1 ? names.FirstOrDefault() ?? "" : $"{string.Join(", ", names.Take(names.Count - 1))} and {names[^1]}";
+    private static string Whole(double value) =>
+        Math.Round(value, MidpointRounding.AwayFromZero).ToString("0", CultureInfo.InvariantCulture);
+
+    /// Pesos as Home's headline writes them, "₱2.10M" or "₱950k"; counts in full, "105 passengers".
+    private static string Short(ForecastFacts facts, double value)
+    {
+        if (facts.Measure != DemandMeasure.Revenue) return facts.Amount(value);
+        var size = Math.Abs(value);
+        if (size >= 1_000_000) return "₱" + Math.Round(value / 1_000_000, 2, MidpointRounding.AwayFromZero).ToString("0.00", CultureInfo.InvariantCulture) + "M";
+        if (size >= 1_000) return "₱" + Whole(value / 1_000) + "k";
+        return "₱" + Whole(value);
+    }
+
+    /// Months in a row, as the bands say them: "August–November 2026", "November 2026 – January 2027".
+    private static string MonthSpan(IReadOnlyList<string> months)
+    {
+        if (months.Count <= 1) return months.FirstOrDefault() ?? "";
+        var (first, last) = (months[0], months[^1]);
+        return first[^4..] == last[^4..] ? $"{first[..^5]}–{last}" : $"{first} – {last}";
+    }
 }

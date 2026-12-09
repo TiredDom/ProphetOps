@@ -18,8 +18,9 @@
     <p v-else-if="shown && !shown.ok" class="explain-summary">{{ shown.reason }}</p>
 
     <template v-else-if="shown?.ok">
-      <!-- Plain text only: whoever wrote it, nothing here is read as markup. -->
-      <p class="explain-summary">{{ shown.summary }}</p>
+      <!-- Plain text only: whoever wrote it, nothing here is read as markup. The summary's figures and
+           months are in bold, as in the bands' advice, so its two facts stand out at a glance. -->
+      <p class="explain-summary"><HighlightedText :text="shown.summary ?? ''" /></p>
       <ul v-if="shown.points.length" class="explain-points">
         <li v-for="(point, index) in shown.points" :key="index">{{ point }}</li>
       </ul>
@@ -68,6 +69,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue';
 import { api, describeError, type ForecastExplanation, type ForecastMeasure } from '../../api';
+import HighlightedText from '../HighlightedText.vue';
 import Skeleton from '../Skeleton.vue';
 import UiIcon from '../UiIcon.vue';
 

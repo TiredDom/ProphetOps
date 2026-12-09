@@ -122,8 +122,9 @@ export interface HeadlinePart {
   strong?: boolean;
 }
 
+// Whole percents, as in the decisions below the chart: "36%" reads easier than "35.9%".
 function percentText(value: number): string {
-  return `${Math.abs(value).toFixed(1)}%`;
+  return `${Math.round(Math.abs(value))}%`;
 }
 
 /** One sentence that says where the forecast goes, with the figures marked for emphasis. */

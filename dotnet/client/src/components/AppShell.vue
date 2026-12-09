@@ -1,5 +1,5 @@
 <template>
-  <div class="app-shell" :class="{ 'account-open': accountOpen }" @keydown="onShellKeydown">
+  <div class="app-shell" :class="{ 'account-open': accountOpen, 'sidebar-collapsed': railMode }" @keydown="onShellKeydown">
     <a class="skip-link" href="#main-content">Skip to content</a>
 
     <div class="account-scrim" aria-hidden="true" @click="closeAccount"></div>
@@ -15,15 +15,53 @@
       :role="sheetMode ? 'dialog' : undefined"
       :aria-modal="sheetMode && accountOpen ? 'true' : undefined"
       :aria-labelledby="sheetMode ? 'account-sheet-title' : undefined"
+      @pointerover="showTip"
+      @pointerout="hideTip"
+      @focusin="showTip"
+      @focusout="hideTip"
+      @click="tip = null"
+      @scroll.capture="tip = null"
     >
       <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke-linecap="round" stroke-linejoin="round" focusable="false">
+            <polyline points="3.5 17.5 8 13 11 15 13.5 11.5" stroke="#FFFFFF" stroke-width="2.4" />
+            <polyline
+              points="13.5 11.5 16.8 8.2 20.5 6"
+              stroke="#86D9C5"
+              stroke-width="2.4"
+              stroke-dasharray="1.4 2.6"
+              stroke-dashoffset="0.7"
+            />
+            <circle cx="13.5" cy="11.5" r="2.28" fill="#FFFFFF" />
+          </svg>
+        </span>
         <p class="brand-name">ProphetOps</p>
         <p class="brand-subtitle">{{ businessName }}</p>
+        <!-- Wide screens only: folds the sidebar to its icons, and remembers the choice. -->
+        <button
+          type="button"
+          class="sidebar-toggle"
+          :aria-label="collapsed ? 'Expand sidebar' : 'Collapse sidebar'"
+          :aria-expanded="collapsed ? 'false' : 'true'"
+          aria-controls="app-sidebar"
+          :data-tip="collapsed ? 'Expand sidebar' : undefined"
+          :title="collapsed ? undefined : 'Collapse sidebar'"
+          @click="toggleSidebar"
+        >
+          <UiIcon :name="collapsed ? 'sidebar-expand' : 'sidebar-collapse'" />
+        </button>
       </div>
 
-      <button type="button" class="sidebar-search" aria-keyshortcuts="Control+K Meta+K" @click="openPalette">
+      <button
+        type="button"
+        class="sidebar-search"
+        aria-keyshortcuts="Control+K Meta+K"
+        :data-tip="`Search · ${modKey} K`"
+        @click="openPalette"
+      >
         <UiIcon name="search" class="sidebar-search-icon" />
-        <span>Search</span>
+        <span class="nav-label">Search</span>
         <kbd>{{ modKey }} K</kbd>
       </button>
 
@@ -34,9 +72,10 @@
           :to="item.path"
           class="nav-item"
           active-class="active"
+          :data-tip="item.label"
         >
           <NavIcon :name="item.icon" class="nav-item-icon" />
-          <span>{{ item.label }}</span>
+          <span class="nav-label">{{ item.label }}</span>
         </RouterLink>
       </nav>
 
@@ -49,7 +88,7 @@
           <button class="sheet-close" type="button" @click="closeAccount">Close</button>
         </div>
 
-        <div class="sidebar-account-identity">
+        <div class="sidebar-account-identity" :data-tip="`${state.user?.name ?? ''} · ${displayRole}`">
           <span class="sidebar-account-avatar" aria-hidden="true">{{ initials }}</span>
           <div class="sidebar-account-details">
             <p class="sidebar-account-name" :title="state.user?.name">{{ state.user?.name }}</p>
@@ -63,33 +102,51 @@
           :to="link.path"
           class="sidebar-account-link"
           active-class="active"
+          :data-tip="link.label"
           @click="closeAccount"
         >
           <NavIcon :name="link.icon" class="nav-item-icon" />
-          <span>{{ link.label }}</span>
+          <span class="nav-label">{{ link.label }}</span>
         </RouterLink>
 
-        <button class="sidebar-account-link" type="button" aria-keyshortcuts="Shift+?" @click="showHelp">
+        <button
+          class="sidebar-account-link"
+          type="button"
+          aria-keyshortcuts="Shift+?"
+          data-tip="Help &amp; shortcuts"
+          @click="showHelp"
+        >
           <UiIcon name="help" class="nav-item-icon" />
-          <span>Help &amp; shortcuts</span>
+          <span class="nav-label">Help &amp; shortcuts</span>
         </button>
 
-        <button v-if="canInstall" class="sidebar-account-link" type="button" @click="installApp">
+        <button v-if="canInstall" class="sidebar-account-link" type="button" data-tip="Install ProphetOps" @click="installApp">
           <UiIcon name="download" class="nav-item-icon" />
-          <span>Install ProphetOps</span>
+          <span class="nav-label">Install ProphetOps</span>
         </button>
 
-        <button class="sidebar-logout" type="button" :disabled="signingOut" @click="signOut">
+        <button
+          class="sidebar-logout"
+          type="button"
+          :disabled="signingOut"
+          :data-tip="signingOut ? 'Logging out…' : 'Log out'"
+          @click="signOut"
+        >
           <UiIcon name="logout" class="nav-item-icon" />
-          <span>{{ signingOut ? 'Logging out…' : 'Log out' }}</span>
+          <span class="nav-label">{{ signingOut ? 'Logging out…' : 'Log out' }}</span>
         </button>
         <p v-if="signOutError" class="sidebar-account-error" role="alert">{{ signOutError }}</p>
       </footer>
     </aside>
 
+    <!-- The label beside an icon of the folded sidebar, on hover or keyboard focus. Screen readers
+         already have the name from the item itself. -->
+    <div v-if="tip" class="rail-tip" :style="{ top: `${tip.top}px` }" aria-hidden="true">{{ tip.text }}</div>
+
     <main id="main-content" class="main-panel" tabindex="-1">
-      <DemoBanner v-if="canSeeForecast(state.user?.role)" />
-      <header class="page-header">
+      <!-- Wide screens keep the page's name for screen readers only: the sidebar already marks the
+           page. Narrower screens, whose sidebar is put away, show it beside search and the account. -->
+      <header class="page-header" :class="{ 'has-actions': !!$slots.actions }">
         <h1 class="page-title">{{ title }}</h1>
 
         <div v-if="$slots.actions" class="page-actions">
@@ -142,7 +199,6 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useAuth } from '../stores/auth';
 import { accountLinksFor, canAccess, canSeeForecast, navFor } from '../nav';
-import { demoSeason, leaveDemoView } from '../demoView';
 import { useMediaQuery } from '../composables/useMediaQuery';
 import { useModalFocus } from '../composables/useModalFocus';
 import { closePalette, openHelp, openPalette, useHelpState } from '../composables/useHelp';
@@ -151,7 +207,6 @@ import { useBusinessDate } from '../composables/useBusinessDate';
 import { isTypingTarget, modKey, openOverlays, overlayOpen } from '../keyboard';
 import { useRecentsFor } from '../recents';
 import CommandPalette from './CommandPalette.vue';
-import DemoBanner from './DemoBanner.vue';
 import HelpPanel from './HelpPanel.vue';
 import NavIcon from './NavIcon.vue';
 import UiIcon from './UiIcon.vue';
@@ -175,6 +230,63 @@ useModalFocus(sidebar, () => accountOpen.value && sheetMode.value);
 
 watch(sheetMode, (narrow) => {
   if (!narrow) accountOpen.value = false;
+});
+
+// ----- Folding the sidebar -----
+// On wide screens the sidebar can fold to a rail of icons, which gives the page more room. The
+// choice is kept on this device. Narrow screens use the tab bar instead, so the rail never shows.
+
+const SIDEBAR_KEY = 'prophetops.sidebar';
+
+function readCollapsed(): boolean {
+  try {
+    return localStorage.getItem(SIDEBAR_KEY) === 'collapsed';
+  } catch {
+    return false;
+  }
+}
+
+const collapsed = ref(readCollapsed());
+const railMode = computed(() => collapsed.value && !sheetMode.value);
+
+function toggleSidebar() {
+  collapsed.value = !collapsed.value;
+  tip.value = null;
+  try {
+    localStorage.setItem(SIDEBAR_KEY, collapsed.value ? 'collapsed' : 'expanded');
+  } catch {
+    // The choice still holds for this visit.
+  }
+}
+
+// The rail's labels: one floating label beside whichever icon is pointed at or focused.
+const tip = ref<{ text: string; top: number } | null>(null);
+
+function tipTarget(node: EventTarget | null): HTMLElement | null {
+  if (!(node instanceof Element)) return null;
+  const target = node.closest<HTMLElement>('[data-tip]');
+  return target && sidebar.value?.contains(target) ? target : null;
+}
+
+function showTip(event: Event) {
+  if (!railMode.value) return;
+  const target = tipTarget(event.target);
+  if (!target?.dataset.tip) {
+    tip.value = null;
+    return;
+  }
+  const box = target.getBoundingClientRect();
+  tip.value = { text: target.dataset.tip, top: Math.round(box.top + box.height / 2) };
+}
+
+function hideTip(event: PointerEvent | FocusEvent) {
+  // Moving within one item, or straight onto another, keeps a label up: the next one replaces it.
+  if (tipTarget(event.relatedTarget)) return;
+  tip.value = null;
+}
+
+watch(railMode, () => {
+  tip.value = null;
 });
 
 watch(() => route.fullPath, () => {
@@ -285,7 +397,8 @@ function onShortcut(event: KeyboardEvent) {
       break;
     case 'n':
     case 'N': {
-      const add = document.querySelector<HTMLButtonElement>('.page-actions [aria-keyshortcuts="N"]:not(:disabled)');
+      // The button that adds to the list on show, in the list's tools or, with no list yet, its empty state.
+      const add = document.querySelector<HTMLButtonElement>('.main-panel [aria-keyshortcuts="N"]:not(:disabled)');
       if (add) {
         event.preventDefault();
         add.click();
@@ -322,11 +435,6 @@ async function signOut() {
   try {
     await logout();
     accountOpen.value = false;
-    leaveDemoView();
-    if (demoSeason) {
-      window.location.assign('/login');
-      return;
-    }
     await router.replace('/login');
   } catch {
     signOutError.value = 'Unable to log out. Please try again.';

@@ -292,4 +292,123 @@ test('Reports', async (t) => {
     assert.equal(await page.locator('.month-tip').count(), 0);
     await page.close();
   });
+  await t.test('9. The navy band shows five headline figures, each against the earlier period', async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await route(page);
+    await page.goto(`${BASE_URL}/reports`);
+    await page.waitForSelector('.band-tile');
+
+    const tiles = page.locator('.band-tile');
+    assert.deepEqual(await tiles.locator('.tile-label').allInnerTexts(), ['Revenue', 'Costs', 'Left after costs', 'Bookings', 'Passengers']);
+    assert.deepEqual(await tiles.locator('.tile-value .figure-full').allInnerTexts(), ['₱5,100', '₱700', '₱4,400', '4', '8']);
+
+    // More revenue is good, but more costs are not.
+    const moods = await tiles.locator('.tile-change').evaluateAll((els) => els.map((el) => el.className.match(/mood-(\w+)/)[1]));
+    assert.deepEqual(moods, ['good', 'bad', 'good', 'good', 'good']);
+    const revenueNote = squash(await tiles.nth(0).locator('.tile-change').innerText());
+    assert.ok(revenueNote.includes('45.7%') && revenueNote.includes('from'), revenueNote);
+    assert.ok(squash(await tiles.nth(1).locator('.tile-change').innerText()).includes('75'), 'costs rose 75%');
+
+    // The band is navy, and the period controls sit inside it.
+    const band = page.locator('.report-band');
+    assert.notEqual(await band.evaluate((el) => getComputedStyle(el).backgroundColor), 'rgba(0, 0, 0, 0)');
+    assert.equal(await band.locator('.period-select').count(), 1);
+
+    // Each finding has its own marker.
+    assert.equal(await page.locator('.report-findings li .finding-mark').count(), 4);
+    const size = await page.locator('.report-findings li').first().evaluate((el) => getComputedStyle(el).fontSize);
+    assert.equal(size, '16px');
+    await page.close();
+  });
+
+  await t.test('10. A month in the table or the chart switches the report to that month', async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    const requests = await route(page);
+    await page.goto(`${BASE_URL}/reports`);
+    await page.waitForSelector('.month-link');
+
+    await page.locator('.month-link', { hasText: 'Mar 2026' }).click();
+    await page.waitForURL(/period=custom/);
+    await page.waitForFunction(() => document.querySelector('a[href*="report.csv"]')?.getAttribute('href')?.includes('2026-03-31'));
+    assert.ok(requests.includes('?from=2026-03-01&to=2026-03-31'), JSON.stringify(requests));
+    assert.ok(page.url().includes('from=2026-03-01') && page.url().includes('to=2026-03-31'), page.url());
+    assert.equal(await page.locator('.period-select select').inputValue(), 'custom');
+    assert.ok((await page.locator('.report-period-text').innerText()).includes('March 2026'));
+
+    // The chart does the same for the month under a mouse click.
+    await page.locator('.period-select select').selectOption('year');
+    await page.waitForSelector('.month-chart.is-pickable');
+    const box = await page.locator('.month-chart').boundingBox();
+    await page.mouse.click(box.x + box.width - 30, box.y + box.height / 2);
+    await page.waitForURL(/period=custom/);
+    assert.ok(page.url().includes('from=2026-03-01') && page.url().includes('to=2026-03-31'), page.url());
+    await page.close();
+  });
+
+  await t.test('11. On a phone the band stacks, and the tiles fit without sideways scrolling', async () => {
+    const page = await browser.newPage({ viewport: { width: 375, height: 800 } });
+    await route(page);
+    await page.goto(`${BASE_URL}/reports`);
+    await page.waitForSelector('.band-tile');
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+    const shown = await page.locator('.band-tile .tile-value .figure-short').first().isVisible();
+    assert.equal(shown, true);
+    const columns = await page.locator('.band-tiles').evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(' ').length);
+    assert.equal(columns, 2);
+    await page.close();
+  });
+
+  await t.test('12. A range of days says what it is compared with, backwards dates are turned round, and dates keep to the records from the start', async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await route(page);
+    // As the server does: a range of days is compared with as many days just before it, and every
+    // report says which days have records.
+    const asked = [];
+    const day = 86_400_000;
+    const iso = (ms) => new Date(ms).toISOString().slice(0, 10);
+    await page.route('**/api/reports**', (r) => {
+      const url = new URL(r.request().url());
+      asked.push(url.search);
+      const from = url.searchParams.get('from');
+      const to = url.searchParams.get('to');
+      const body = report(from, to, to && to > '2026-10-13' ? '2026-10-13' : to);
+      const wholeMonths = from && to && from.endsWith('-01') && iso(Date.parse(`${to}T00:00:00Z`) + day).endsWith('-01');
+      if (from && to && !wholeMonths) {
+        const start = Date.parse(`${from}T00:00:00Z`);
+        const days = (Date.parse(`${to}T00:00:00Z`) - start) / day + 1;
+        body.previous = { ...body.previous, from: iso(start - days * day), to: iso(start - day) };
+      }
+      body.records = { first: '2025-03-04', last: '2026-10-10' };
+      r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+    });
+
+    // Opening the page asks for its report once.
+    await page.goto(`${BASE_URL}/reports`);
+    await page.waitForSelector('.statement-table');
+    await page.waitForTimeout(400);
+    assert.deepEqual(asked, ['?from=2026-01-01&to=2026-12-31']);
+
+    // The dates keep to the months with records without "Any time" being opened first.
+    await page.locator('.period-select select').selectOption('custom');
+    await page.waitForSelector('.period-date input');
+    const limits = await page.locator('.period-date input').evaluateAll((els) => els.map((el) => [el.min, el.max]));
+    assert.deepEqual(limits[0], ['2025-03-01', '2026-10-31']);
+
+    // One day reads as that day, set against the day before.
+    await page.goto(`${BASE_URL}/reports?period=custom&from=2026-10-06&to=2026-10-06`);
+    await page.waitForFunction(() => document.querySelector('.report-period-text')?.textContent.includes('day before'));
+    assert.equal(squash(await page.locator('.report-period-text').innerText()), 'Oct 6, 2026, compared with the day before, Oct 5, 2026');
+    const findings = (await page.getByRole('list', { name: 'In short' }).locator('li').allInnerTexts()).map(squash);
+    assert.ok(findings[0].endsWith('more than the day before.'), findings[0]);
+
+    // Dates written the wrong way round mean the days between them, in the boxes as in the report.
+    asked.length = 0;
+    await page.goto(`${BASE_URL}/reports?period=custom&from=2026-10-08&to=2026-10-07`);
+    await page.waitForFunction(() => document.querySelector('.report-period-text')?.textContent.includes('days before'));
+    assert.ok(asked.includes('?from=2026-10-07&to=2026-10-08'), JSON.stringify(asked));
+    assert.equal(squash(await page.locator('.report-period-text').innerText()), 'Oct 7–8, 2026, compared with the 2 days before, Oct 5–6, 2026');
+    assert.deepEqual(await page.locator('.period-date input').evaluateAll((els) => els.map((el) => el.value)), ['2026-10-07', '2026-10-08']);
+    assert.equal(await page.getByText('The report could not be loaded').count(), 0);
+    await page.close();
+  });
 });

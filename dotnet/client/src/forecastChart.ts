@@ -411,8 +411,6 @@ export interface BuildOverviewChartParams {
   recKind?: RecommendationKind | null;
   /** Axis labels; pesos unless the forecast counts bookings or passengers. */
   formatTick?: (value: number) => string;
-  /** The axis reaches at least this far, so charts meant to be compared share one scale. */
-  axisAtLeast?: number;
 }
 
 function extractMonthName(step: { monthLabel?: string; month?: string; step?: number }): string {
@@ -440,8 +438,20 @@ function toSvgPath(points: [number, number][]): string {
  * money the counts cannot speak for.
  */
 function decisionWords(measure: 'revenue' | 'bookings' | 'passengers' = 'revenue') {
+  // Each finding names what it is about, so on the Expenses page "Revenue peaks…" is never read as
+  // spending. Changes are rounded to whole percents: "about 30%" reads easier than "30.4%".
+  const subject = measure === 'revenue' ? 'Revenue' : measure === 'bookings' ? 'Bookings' : 'Passengers';
+  const one = measure === 'revenue';
+  const findings = {
+    peakFinding: (month: string, percent: number, prior: string) =>
+      `${subject} ${one ? 'peaks' : 'peak'} in ${month}, about ${Math.round(percent)}% above ${prior}`,
+    rangeFinding: (month: string) => `${month} ${subject.toLowerCase()} could come in higher or lower`,
+    dropFinding: (month: string, percent: number, prior: string) =>
+      `${subject} ${one ? 'falls' : 'fall'} in ${month}, about ${Math.round(percent)}% below ${prior}`,
+  };
   if (measure === 'revenue') {
     return {
+      ...findings,
       peak: () => 'Review expenses before approving new spending',
       range: (month: string) => `Keep ${month} commitments flexible`,
       drop: (month: string) => `Review expense categories before ${month}`,
@@ -449,6 +459,7 @@ function decisionWords(measure: 'revenue' | 'bookings' | 'passengers' = 'revenue
     };
   }
   return {
+    ...findings,
     peak: (month: string) => `Check slots and staff before the ${month} peak`,
     range: (month: string) => `Keep ${month} plans flexible`,
     drop: (month: string) => `Plan for fewer ${measure} in ${month}`,
@@ -511,7 +522,7 @@ export function buildForecastDecisions(params: {
         results.push({
           id: 'peak',
           action: words.peak(peakMonth),
-          finding: `Highest in ${peakMonth}, ${diffPercent.toFixed(1)}% above ${prior.label}`,
+          finding: words.peakFinding(peakMonth, diffPercent, prior.label),
           kind: 'increase',
           stepNumbers: prior.step !== undefined ? [prior.step, peakStep.step] : [peakStep.step],
           evidence: {
@@ -553,7 +564,7 @@ export function buildForecastDecisions(params: {
     results.push({
       id: 'range',
       action: words.range(month),
-      finding: `${month} could come in higher or lower`,
+      finding: words.rangeFinding(month),
       kind: 'uncertainty',
       stepNumbers: [rangeCandidate.step],
       evidence: {
@@ -604,7 +615,7 @@ export function buildForecastDecisions(params: {
     results.push({
       id: 'drop',
       action: words.drop(targetMonth),
-      finding: `Lower in ${targetMonth}, ${Math.abs(maxDropPercent).toFixed(1)}% below ${priorMonth}`,
+      finding: words.dropFinding(targetMonth, Math.abs(maxDropPercent), priorMonth),
       kind: 'decrease',
       stepNumbers: [dropPrior.step, dropTarget.step],
       evidence: {
@@ -661,7 +672,7 @@ export function buildOverviewChartModel(params: BuildOverviewChartParams): Overv
   if (!finiteValues.length) return null;
 
   const rawMin = Math.min(...finiteValues);
-  const rawMax = Math.max(...finiteValues, params.axisAtLeast ?? 0);
+  const rawMax = Math.max(...finiteValues);
   const niceMin = 0;
   const spread = niceNum(Math.max(rawMax - niceMin, 1), false);
   const tickStep = niceNum(spread / 4, true);

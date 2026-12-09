@@ -105,7 +105,7 @@ test('Search, help and keyboard shortcuts', async (t) => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     await route(page);
     await page.goto(`${BASE_URL}/packages`);
-    await page.locator('.records-panel').waitFor();
+    await page.locator('.ledger').waitFor();
     await page.keyboard.press('Control+k');
     const search = page.getByRole('dialog', { name: 'Search and go' });
     await search.waitFor();
@@ -134,7 +134,7 @@ test('Search, help and keyboard shortcuts', async (t) => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     await route(page, staff);
     await page.goto(`${BASE_URL}/bookings`);
-    await page.locator('.records-panel').waitFor();
+    await page.locator('.ledger').waitFor();
     await page.getByRole('button', { name: /^Search/ }).click();
     const search = page.getByRole('dialog', { name: 'Search and go' });
     await search.waitFor();
@@ -160,7 +160,7 @@ test('Search, help and keyboard shortcuts', async (t) => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     await route(page);
     await page.goto(`${BASE_URL}/bookings`);
-    await page.locator('.records-panel').waitFor();
+    await page.locator('.ledger').waitFor();
     await page.getByRole('button', { name: 'Help & shortcuts' }).click();
     const help = page.getByRole('dialog', { name: 'Help' });
     await help.waitFor();
@@ -180,16 +180,16 @@ test('Search, help and keyboard shortcuts', async (t) => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     await route(page);
     await page.goto(`${BASE_URL}/bookings`);
-    await page.locator('.records-panel').waitFor();
+    await page.locator('.ledger').waitFor();
 
     await page.keyboard.press('/');
-    const search = page.locator('.records-tools .search-field input');
+    const search = page.locator('.ledger-tools .search-field input');
     assert.equal(await page.evaluate(() => document.activeElement?.closest('.search-field') !== null), true, '/ focuses the list search');
     await page.keyboard.type('n');
     assert.equal(await search.inputValue(), 'n', 'N is typed into the field, not taken as a shortcut');
     assert.equal(await page.getByRole('dialog', { name: 'New booking' }).count(), 0);
     await search.fill('');
-    await page.locator('h1').click();
+    await page.evaluate(() => document.activeElement?.blur());
 
     await page.keyboard.press('n');
     await page.getByRole('dialog', { name: 'New booking' }).waitFor();
@@ -303,7 +303,7 @@ test('Search, help and keyboard shortcuts', async (t) => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 420 } });
     await route(page);
     await page.goto(`${BASE_URL}/bookings`);
-    await page.locator('.records-panel').waitFor();
+    await page.locator('.ledger').waitFor();
     assert.ok(await page.evaluate(() => document.documentElement.scrollHeight > window.innerHeight), 'The page is taller than the window');
 
     await page.getByRole('button', { name: 'Help & shortcuts' }).click();

@@ -34,31 +34,12 @@ public sealed class PostgresBookingConcurrencyTests
         Assert.Equal(1, results.Count(r => r.StatusCode == HttpStatusCode.Conflict));
         factory.Read(db =>
         {
-            Assert.Equal(0, db.TravelPackages.Single().AvailableSlots);
-            Assert.Equal(1, db.TravelPackages.Single().SoldCount);
+            var package = db.TravelPackages.Single();
+            // The booking is Pending, so its seat is on hold rather than sold.
+            Assert.Equal((0, 0, 1), (package.AvailableSlots, package.SoldCount, package.ReservedCount));
             Assert.Single(db.Bookings);
             Assert.Single(db.AuditEntries.Where(a => a.EntityType == "Booking"));
         });
-    }
-
-    [PostgresFact]
-    public async Task Postgres_records_can_be_read_in_the_demo_view()
-    {
-        await using var fixture = await OpenMigratedFixture();
-        using var factory = new PostgresConcurrentFactory(fixture.ConnectionString!);
-        using var client = await AuthenticatedClient.Login(factory);
-        (await client.PostAsJsonAsync("/api/bookings", Booking("PG-DEMO"))).EnsureSuccessStatusCode();
-
-        foreach (var season in new[] { DemoSeason.Good, DemoSeason.Slow })
-            foreach (var path in new[] { "dashboard", "bookings", "inventory", "expenses", "reports", "forecast", "activity" })
-            {
-                using var request = new HttpRequestMessage(HttpMethod.Get, $"/api/{path}");
-                request.Headers.Add("Cookie", $"{DemoViewMiddleware.CookieName}={season}");
-                using var response = await client.SendAsync(request);
-                Assert.True(response.IsSuccessStatusCode, $"{season} {path}: {response.StatusCode}");
-            }
-
-        factory.Read(db => Assert.Single(db.Bookings));
     }
 
     [PostgresFact]
@@ -97,7 +78,6 @@ public sealed class PostgresBookingConcurrencyTests
                 basePrice = 10,
                 availableSlots = 1,
                 soldCount = 0,
-                reservedCount = 0,
                 status = "Normal",
                 revision = 1,
             }),
@@ -108,8 +88,7 @@ public sealed class PostgresBookingConcurrencyTests
         factory.Read(db =>
         {
             var package = db.TravelPackages.Single();
-            Assert.Equal(0, package.AvailableSlots);
-            Assert.Equal(1, package.SoldCount);
+            Assert.Equal((0, 0, 1), (package.AvailableSlots, package.SoldCount, package.ReservedCount));
             Assert.Equal(results[0].IsSuccessStatusCode ? 3 : 2, package.Revision);
         });
     }
@@ -130,7 +109,6 @@ public sealed class PostgresBookingConcurrencyTests
             basePrice = 10,
             availableSlots = 1,
             soldCount = 0,
-            reservedCount = 0,
             status = "Normal",
             revision = 1,
         });
@@ -142,8 +120,7 @@ public sealed class PostgresBookingConcurrencyTests
         {
             var package = db.TravelPackages.Single();
             Assert.Equal("One seat", package.PackageName);
-            Assert.Equal(0, package.AvailableSlots);
-            Assert.Equal(1, package.SoldCount);
+            Assert.Equal((0, 0, 1), (package.AvailableSlots, package.SoldCount, package.ReservedCount));
             Assert.Equal(2, package.Revision);
             Assert.Single(db.AuditEntries.Where(a => a.EntityType == "Booking"));
             Assert.Empty(db.AuditEntries.Where(a => a.EntityType == "TravelPackage"));

@@ -1,9 +1,5 @@
 <template>
   <AppShell title="Home">
-    <template v-if="!demoSeason" #actions>
-      <span class="demo-label" aria-hidden="true">Demo view</span>
-      <DemoSwitch />
-    </template>
     <div class="home-page">
       <div v-if="loading" class="home-page" aria-busy="true" aria-label="Loading home">
         <section class="content-panel">
@@ -37,7 +33,6 @@
           :title="forecastTitle(measure)"
           :subtitle="forecastBasis"
           :decision-link="decisionLink"
-          :axis-at-least="demoAxis"
         >
           <template #controls>
             <div class="measure-switch" role="group" aria-label="What to forecast">
@@ -56,10 +51,7 @@
           <template #lead>
             <p class="forecast-headline"><template v-for="(part, index) in headline" :key="index"><strong v-if="part.strong">{{ part.text }}</strong><template v-else>{{ part.text }}</template></template></p>
             <p class="forecast-subline">
-              <template v-if="demoHeadline">
-                The actual forecast is <strong>{{ withUnit(forecastTotal(actual), measure) }}</strong> across {{ forecastMonths }}.
-              </template>
-              <template v-else-if="measure === 'revenue'">
+              <template v-if="measure === 'revenue'">
                 About <strong>{{ formatConcisePeso(sixMonthTotal) }}</strong> in booking revenue across {{ forecastMonths }}.
               </template>
               <template v-else>
@@ -72,8 +64,8 @@
             <div class="forecast-gap" role="note">
               <UiIcon name="alert" class="forecast-gap-icon" />
               <p class="forecast-gap-text">
-                No bookings are recorded for {{ describeMonths(gap) }}, so the forecast works from
-                {{ gap.lastRecorded }}. Record those months to bring it up to date.
+                No bookings are recorded for {{ describeMonths(gap) }}, so the forecast is based on bookings
+                up to {{ gap.lastRecorded }}. Record those months to bring it up to date.
               </p>
               <RouterLink to="/bookings" class="forecast-gap-link">Open bookings <UiIcon name="arrow-right" /></RouterLink>
             </div>
@@ -142,12 +134,15 @@
           <ForecastDetails :data="forecast" :active="detailsOpen" />
         </details>
 
-        <!-- 3. This month so far against the same days last month -->
-        <MonthScoreboard v-if="data.thisMonth" :month="data.thisMonth" />
-
+        <!-- Beside the activity, so the page ends in two even columns -->
         <div class="home-columns">
-          <!-- 4. What needs someone's attention now -->
-          <AttentionInbox :unpaid="data.pendingPayments" :low="data.lowStockPackages" />
+          <div class="home-column">
+            <!-- 3. This month so far against the same days last month -->
+            <MonthScoreboard v-if="data.thisMonth" :month="data.thisMonth" />
+
+            <!-- 4. What needs someone's attention now -->
+            <AttentionInbox :unpaid="data.pendingPayments" :low="data.lowStockPackages" />
+          </div>
 
           <!-- 5. Who changed what; refreshes on its own and tells Home when something changed -->
           <ActivityFeed :limit="6" @changed="refreshDashboard" />
@@ -161,7 +156,6 @@
 import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import AppShell from '../components/AppShell.vue';
-import DemoSwitch from '../components/DemoSwitch.vue';
 import ForecastDetails from '../components/ForecastDetails.vue';
 import ForecastOverviewCard from '../components/ForecastOverviewCard.vue';
 import Skeleton from '../components/Skeleton.vue';
@@ -170,7 +164,6 @@ import ActivityFeed from '../components/home/ActivityFeed.vue';
 import AttentionInbox from '../components/home/AttentionInbox.vue';
 import MonthScoreboard from '../components/home/MonthScoreboard.vue';
 import { api, describeError, type DashboardData } from '../api';
-import { demoSeason } from '../demoView';
 import { pesoCompact } from '../format';
 import { formatConcisePeso, type DecisionRecommendation } from '../forecastChart';
 import {
@@ -227,37 +220,7 @@ const today = computed(() => data.value?.thisMonth?.current.to ?? '');
 const sixMonthTotal = computed(() => forecastTotal(forecast.value));
 const forecastMonths = computed(() => forecastSpan(forecast.value));
 
-// In the demo view, the actual forecast is what the season is measured against.
-const actual = ref<ForecastData | null>(null);
-
-// The seasons share the same busy months, so in the demo view the headline says how they differ.
-const demoHeadline = computed(() => {
-  const total = forecastTotal(actual.value);
-  if (!demoSeason || total <= 0) return null;
-  const change = Math.round((sixMonthTotal.value / total - 1) * 100);
-  return [
-    { text: `After ${demoSeason} months, the next 6 months are forecast ` },
-    { text: change === 0 ? 'level' : `${Math.abs(change)}% ${change > 0 ? 'higher' : 'lower'}`, strong: true },
-    { text: ', at ' },
-    { text: withUnit(sixMonthTotal.value, measure.value), strong: true },
-    { text: '.' },
-  ];
-});
-const headline = computed(() => demoHeadline.value ?? forecastHeadline(forecast.value));
-
-// A good and a slow season are drawn on one scale, or each would fill the chart and look the same.
-const demoAxis = computed(() => {
-  const data = actual.value;
-  return data ? 1.75 * Math.max(0, ...data.history.map((h) => h.value), ...data.steps.map((s) => s.value)) : 0;
-});
-
-async function loadActual() {
-  if (!demoSeason) return;
-  const asked = measure.value;
-  actual.value = null;
-  const result = await api.forecastActual(asked).catch(() => null);
-  if (asked === measure.value) actual.value = result;
-}
+const headline = computed(() => forecastHeadline(forecast.value));
 
 const gap = computed(() => unrecordedMonths(forecast.value, today.value));
 
@@ -340,7 +303,7 @@ async function load() {
   loading.value = true;
   error.value = '';
   try {
-    const [dashboard] = await Promise.all([api.dashboard(), loadForecast(), loadActual()]);
+    const [dashboard] = await Promise.all([api.dashboard(), loadForecast()]);
     data.value = dashboard;
   } catch (err: unknown) {
     error.value = describeError(err, 'Check the connection, then try again.');
@@ -354,8 +317,6 @@ watch(() => route.hash, (hash) => {
   if (hash === DETAILS_HASH && !detailsOpen.value && forecast.value?.ok) void openDetails();
 });
 
-watch(measure, loadActual);
-
 onMounted(load);
 </script>
 
@@ -363,12 +324,6 @@ onMounted(load);
 .home-page {
   display: grid;
   gap: 20px;
-}
-
-.demo-label {
-  color: var(--color-text-muted);
-  font-size: var(--text-sm);
-  font-weight: 500;
 }
 
 .panel-heading {
@@ -476,12 +431,6 @@ onMounted(load);
   text-decoration: underline;
   text-underline-offset: 3px;
   white-space: nowrap;
-}
-
-@media (max-width: 640px) {
-  .page-actions .demo-label {
-    flex: 1 1 100%;
-  }
 }
 
 @media (max-width: 760px) {
@@ -652,6 +601,13 @@ onMounted(load);
   display: grid;
   gap: 20px;
   align-items: start;
+}
+
+.home-column {
+  display: grid;
+  gap: 20px;
+  align-content: start;
+  min-width: 0;
 }
 
 /* Load failure */
