@@ -13,6 +13,9 @@ public static class AuditLog
     public const string Voided = "Voided";
     public const string Restored = "Restored";
     public const string Imported = "Imported";
+    public const string Cancelled = "Cancelled";
+    public const string Rebooked = "Rebooked";
+    public const string Reopened = "Reopened";
 
     public static void Record(
         AppDbContext db,

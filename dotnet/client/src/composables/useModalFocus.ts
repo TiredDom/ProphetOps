@@ -56,18 +56,31 @@ export function useModalFocus(container: Ref<HTMLElement | null>, isOpen: () => 
     }
   }
 
+  // The page scrolls on <html>, not <body>: the overflow-x: clip on <html> keeps <body>'s
+  // overflow from reaching the window, so hiding <body>'s overflow left the page scrolling
+  // behind the panel.
   function lockScroll() {
     if (locked) return;
     locked = true;
     scrollLocks += 1;
-    document.body.style.overflow = 'hidden';
+    if (scrollLocks > 1) return;
+    const root = document.documentElement;
+    const scrollbar = window.innerWidth - root.clientWidth;
+    // A reserved scrollbar gutter (app.css) stays when the overflow is hidden, so the page
+    // already holds still; otherwise fill the gap the scrollbar leaves.
+    const gutterKept = getComputedStyle(root).getPropertyValue('scrollbar-gutter').startsWith('stable');
+    root.style.overflow = 'hidden';
+    if (scrollbar > 0 && !gutterKept) root.style.paddingRight = `${scrollbar}px`;
   }
 
   function releaseScroll() {
     if (!locked) return;
     locked = false;
     scrollLocks = Math.max(0, scrollLocks - 1);
-    if (scrollLocks === 0) document.body.style.overflow = '';
+    if (scrollLocks > 0) return;
+    const root = document.documentElement;
+    root.style.overflow = '';
+    root.style.paddingRight = '';
   }
 
   watch(isOpen, async (open) => {

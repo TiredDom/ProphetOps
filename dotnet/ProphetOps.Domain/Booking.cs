@@ -1,3 +1,5 @@
+using System.Linq.Expressions;
+
 namespace ProphetOps.Domain;
 
 public class Booking
@@ -25,5 +27,22 @@ public class Booking
     public string? VoidedBy { get; set; }
     public string? VoidReason { get; set; }
 
+    public DateOnly? TravelDate { get; set; }
+
+    /// Set when the booking was cancelled or rebooked; BookingStatus says which.
+    public DateTime? ClosedAt { get; set; }
+    public string? ClosedBy { get; set; }
+    public string? CloseReason { get; set; }
+    /// The step it was at, so reopening puts it back there.
+    public string? StatusBeforeClose { get; set; }
+    public string? RebookedTo { get; set; }
+    public string? RebookedFrom { get; set; }
+
     public bool IsVoided => VoidedAt is not null;
+
+    /// Voided, cancelled and rebooked bookings hold no seats and are left out of every total.
+    public bool IsCounted => VoidedAt is null && ClosedAt is null;
+
+    /// The same rule for a database query.
+    public static readonly Expression<Func<Booking, bool>> Counted = b => b.VoidedAt == null && b.ClosedAt == null;
 }

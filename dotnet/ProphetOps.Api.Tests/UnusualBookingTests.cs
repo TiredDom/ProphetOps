@@ -94,7 +94,7 @@ public class UnusualBookingTests : IDisposable
             destination = "Cebu",
             grossRevenue = 12_500_000,
             paymentStatus = "Paid",
-            bookingStatus = "Confirmed",
+            bookingStatus = "Reserved",
             entryType = "Custom quotation",
             source = "Manual quotation",
             revision = 1,

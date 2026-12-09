@@ -48,7 +48,7 @@ public static class DbSeeder
         }
     }
 
-    // Voided records and an activity trail, so the audit features are visible in the demonstration.
+    // A cancelled booking, voided records and an activity trail, so the audit features are visible in the demonstration.
     private static void SeedHistory(AppDbContext db)
     {
         var owner = db.Users.First(u => u.Role == Roles.OwnerManagement);
@@ -57,17 +57,28 @@ public static class DbSeeder
 
         var reasons = new[]
         {
-            "Client cancelled after the airline moved the flight.",
             "Duplicate entry - the same booking was recorded twice.",
             "Passenger count typed wrong; re-entered as a new booking.",
         };
 
-        var voided = bookings
+        var recent = bookings
             .Where(b => b.BookingDate.Year >= 2025)
             .OrderByDescending(b => b.BookingDate)
             .Skip(4)
-            .Take(reasons.Length)
+            .Take(reasons.Length + 1)
             .ToList();
+
+        var cancelled = recent.Take(1).ToList();
+        foreach (var b in cancelled)
+        {
+            b.StatusBeforeClose = b.BookingStatus;
+            b.BookingStatus = BookingFlow.Cancelled;
+            b.ClosedAt = b.BookingDate.ToDateTime(new TimeOnly(14, 5)).AddDays(3);
+            b.ClosedBy = owner.Email;
+            b.CloseReason = "Supplier or airline problem: the airline moved the flight.";
+        }
+
+        var voided = recent.Skip(1).ToList();
 
         for (var i = 0; i < voided.Count; i++)
         {
@@ -101,6 +112,11 @@ public static class DbSeeder
         foreach (var b in bookings.Where((_, i) => i % 17 == 0))
         {
             Record(b.BookingDate.AddDays(1), 11, "Updated", "Booking", b.Code, "Payment status");
+        }
+
+        foreach (var b in cancelled)
+        {
+            Record(DateOnly.FromDateTime(b.ClosedAt!.Value), 14, "Cancelled", "Booking", b.Code, b.CloseReason);
         }
 
         foreach (var b in voided)
@@ -143,7 +159,6 @@ public static class DbSeeder
                 AvailableSlots = Int(p, "available_slots"),
                 SoldCount = Int(p, "sold_count"),
                 ReservedCount = Int(p, "reserved_count"),
-                Status = Str(p, "status"),
                 LastUpdatedAt = DateN(p, "last_updated_at"),
             });
         }

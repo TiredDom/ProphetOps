@@ -12,8 +12,11 @@ public class TravelPackage
     public string? Inclusions { get; set; }
     public int AvailableSlots { get; set; }
     public int SoldCount { get; set; }
+    /// Seats on hold: the passengers of this package's bookings that are not confirmed yet (Pending
+    /// or Reserved). The bookings keep it up to date; it is not typed in. Shown as "on hold".
     public int ReservedCount { get; set; }
-    public string Status { get; set; } = "Normal";
+    /// Was set by hand; SlotAlerts works it out now. Kept so existing databases need no change.
+    private string Status { get; set; } = "Normal";
     public string? ImagePath { get; set; }
     public DateOnly? LastUpdatedAt { get; set; }
 

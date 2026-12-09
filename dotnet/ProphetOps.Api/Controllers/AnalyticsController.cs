@@ -2,6 +2,7 @@ using System.Globalization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using ProphetOps.Data;
+using ProphetOps.Domain;
 
 namespace ProphetOps.Api.Controllers;
 
@@ -43,7 +44,7 @@ public class AnalyticsController : ControllerBase
             })
             .ToList();
 
-        var bookings = _db.Bookings.Where(b => b.VoidedAt == null).ToList();
+        var bookings = _db.Bookings.Where(Booking.Counted).ToList();
 
         var packageMix = bookings
             .GroupBy(b => b.PackageName)
