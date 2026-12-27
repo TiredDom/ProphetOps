@@ -654,6 +654,7 @@ html {
 /* The label beside a folded sidebar's icon. */
 .rail-tip {
     position: fixed;
+    top: var(--tip-y);
     left: 76px;
     z-index: var(--z-tooltip);
     max-width: 280px;
@@ -666,16 +667,18 @@ html {
     font-size: var(--text-sm);
     font-weight: 600;
     line-height: 1.35;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
+    text-wrap: balance;
     pointer-events: none;
-    transform: translateY(-50%);
+    /* Centre on the icon, but keep both ends of a multi-line name in the window. */
+    translate: 0 clamp(calc(8px - var(--tip-y)), -50%, calc(100vh - var(--tip-y) - 100% - 8px));
     animation: rail-tip-in 140ms var(--ease-out);
 }
 
 @keyframes rail-tip-in {
     from {
         opacity: 0;
-        transform: translate(-4px, -50%);
+        transform: translateX(-4px);
     }
 }
 
@@ -2712,11 +2715,9 @@ th.num .sort-button {
 
 .month-bar .month-bar-name {
     min-width: 0;
-    overflow: hidden;
     font-size: var(--text-md);
     font-weight: 600;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
 }
 
 .month-bar-meta {
@@ -2835,24 +2836,24 @@ th.num .sort-button {
     background: var(--color-surface);
 }
 
+/* Give each value its intrinsic width before sharing spare room. When the pair
+   cannot fit, the status moves below the amount and the gap becomes a horizontal rule. */
 .detail-cells {
-    display: grid;
-    grid-auto-columns: minmax(0, 1fr);
-    grid-auto-flow: column;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1px;
     margin: 0;
-    background: var(--color-surface-hover);
+    background: var(--color-border);
 }
 
 .detail-cell {
     display: grid;
+    flex: 1 1 0;
+    max-width: 100%;
     align-content: start;
     gap: 2px;
-    min-width: 0;
     padding: 10px 12px 12px 16px;
-}
-
-.detail-cell + .detail-cell {
-    border-left: 1px solid var(--color-border);
+    background: var(--color-surface-hover);
 }
 
 .detail-cell dt {
@@ -2863,7 +2864,6 @@ th.num .sort-button {
 }
 
 .detail-cell dd {
-    min-width: 0;
     margin: 0;
 }
 
@@ -2873,14 +2873,13 @@ th.num .sort-button {
     display: flex;
     align-items: center;
     min-height: 30px;
-    overflow: hidden;
     color: var(--color-text-primary);
     font-size: var(--text-xl);
     font-weight: 650;
     line-height: 1.2;
     letter-spacing: -0.015em;
     font-variant-numeric: lining-nums tabular-nums;
-    white-space: nowrap;
+    overflow-wrap: break-word;
 }
 
 .detail-cell-value.is-state {

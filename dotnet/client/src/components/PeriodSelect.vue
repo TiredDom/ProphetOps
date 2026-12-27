@@ -125,6 +125,7 @@ const emit = defineEmits<{
   'update:period': [PeriodKey];
   'update:from': [string];
   'update:to': [string];
+  'validity-change': [boolean];
 }>();
 
 const lowest = computed(() => (isIsoDate(props.earliest) ? props.earliest : ''));
@@ -323,6 +324,9 @@ const problem = computed<{ field: 'from' | 'to'; kind: 'error' | 'hint'; text: s
 });
 
 const message = computed(() => (notesOn.value ? problem.value : null));
+
+// A draft can be incomplete even though the list still has its last valid dates.
+watch(() => !showDates.value || !problem.value, (valid) => emit('validity-change', valid), { immediate: true });
 
 function commit() {
   if (!problem.value) apply({ from: draft.from, to: draft.to }, props.customDatesOnly);

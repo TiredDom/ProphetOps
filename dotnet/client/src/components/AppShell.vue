@@ -129,7 +129,7 @@
 
     <!-- The label beside an icon of the folded sidebar, on hover or keyboard focus. Screen readers
          already have the name from the item itself. -->
-    <div v-if="tip" class="rail-tip" :style="{ top: `${tip.top}px` }" aria-hidden="true">{{ tip.text }}</div>
+    <div v-if="tip" class="rail-tip" :style="{ '--tip-y': `${tip.top}px` }" aria-hidden="true">{{ tip.text }}</div>
 
     <main id="main-content" class="main-panel" tabindex="-1">
       <!-- Wide screens keep the page's name for screen readers only: the sidebar already marks the

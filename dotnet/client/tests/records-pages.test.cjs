@@ -459,6 +459,42 @@ test('Bookings, Packages and Expenses lists', async (t) => {
     }
   });
 
+  await t.test('6a. Large totals keep the full month, year and drawer amounts on narrow screens', async () => {
+    const page = await browser.newPage({ viewport: { width: 320, height: 640 }, reducedMotion: 'reduce' });
+    await routeRecords(page);
+    await page.route('**/api/expenses', (r) => r.fulfill({ json: [expense('EXP-3', '2026-09-15', 'Overhead', 1234567, 'Pending')] }));
+    await page.route('**/api/inventory', (r) => r.fulfill({ json: [{ ...packages[0], basePrice: 1234567 }] }));
+    await page.route('**/api/bookings', (r) => r.fulfill({ json: { bookings: [{ ...bookings[1], grossRevenue: 1234567 }], packages } }));
+    for (const name of ['expenses', 'packages', 'bookings']) {
+      await page.goto(`${BASE_URL}/${name}`);
+      const record = page.locator('.record-item').first();
+      await record.waitFor();
+      await page.evaluate(() => document.fonts.ready);
+      if (name === 'expenses') {
+        const label = page.locator('.month-bar .month-bar-name');
+        assert.equal(await label.textContent(), 'September 2026');
+        assert.ok(await label.evaluate((el) => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight));
+      }
+      await record.click();
+      const amount = page.locator('.detail-cell-value').first();
+      await amount.waitFor();
+      assert.equal((await amount.innerText()).trim(), '₱1,234,567');
+      for (const width of [320, 360]) {
+        await page.setViewportSize({ width, height: 640 });
+        const fits = await amount.evaluate((el) => {
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          const value = range.getBoundingClientRect();
+          const box = el.getBoundingClientRect();
+          const summary = el.closest('.detail-summary');
+          return value.right <= box.right + 1 && value.height <= 31 && summary.scrollWidth <= summary.clientWidth;
+        });
+        assert.ok(fits, `${name} at ${width}px keeps the whole amount on one line inside its cell`);
+      }
+    }
+    await page.close();
+  });
+
   await t.test('8. Months fold to one line with their totals, and Bookings filter by step and package', async () => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     await routeRecords(page);

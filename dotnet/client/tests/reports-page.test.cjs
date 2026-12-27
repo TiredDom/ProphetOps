@@ -140,6 +140,73 @@ test('Reports', async (t) => {
     await page.close();
   });
 
+  await t.test('2a. A pending or failed period change retires the old figures and both report actions until retry succeeds', async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await route(page);
+    await page.goto(`${BASE_URL}/reports`);
+    await page.waitForSelector('.statement-table');
+    const print = page.getByRole('button', { name: 'Print' });
+    const csv = page.getByRole('link', { name: 'Export CSV' });
+    const checkUnavailable = async () => {
+      assert.equal(await page.locator('.band-tile, .statement-table, .month-chart').count(), 0);
+      assert.ok(await print.isDisabled());
+      assert.ok(await csv.isDisabled());
+      assert.equal(await csv.getAttribute('href'), null);
+      assert.equal(squash(await page.locator('.report-period-text').innerText()), 'October 2026');
+    };
+
+    let release;
+    const gate = new Promise((resolve) => { release = resolve; });
+    await page.route('**/api/reports**', async (request) => {
+      await gate;
+      await request.fulfill({ status: 500, json: { message: 'Report data unavailable.' } });
+    }, { times: 1 });
+    await page.locator('.period-select select').selectOption('month');
+    await page.waitForSelector('.band-wait');
+    try {
+      await checkUnavailable();
+    } finally {
+      release();
+    }
+    await page.waitForSelector('.report-error');
+    await checkUnavailable();
+
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await page.waitForSelector('.statement-table');
+    assert.equal(await page.locator('.band-tile').count(), 5);
+    assert.ok(await print.isEnabled());
+    assert.ok(await csv.isEnabled());
+    assert.equal(await csv.getAttribute('href'), '/api/export/report.csv?from=2026-10-01&to=2026-10-31');
+    await page.close();
+  });
+
+  await t.test('2b. An incomplete custom range leaves room for its hint and disables both actions on a narrow phone', async () => {
+    const page = await browser.newPage({ viewport: { width: 320, height: 568 } });
+    const requests = await route(page);
+    await page.goto(`${BASE_URL}/reports?period=custom&from=2026-01-01&to=2026-01-26`);
+    await page.waitForSelector('.statement-table');
+    const from = page.locator('.period-date input').first();
+    const print = page.getByRole('button', { name: 'Print' });
+    const csv = page.getByRole('link', { name: 'Export CSV' });
+    await from.press('Backspace');
+    await page.locator('.period-select select').focus();
+    const hint = page.locator('.period-message');
+    assert.equal(await hint.innerText(), 'Pick a start date.');
+    const note = await hint.boundingBox();
+    const actions = await page.locator('.band-actions').boundingBox();
+    assert.ok(note.y + note.height <= actions.y, 'The date hint must end before the action buttons');
+    assert.ok(await print.isDisabled());
+    assert.equal(await csv.getAttribute('href'), null);
+    assert.deepEqual(requests, ['?from=2026-01-01&to=2026-01-26']);
+
+    await from.fill('2026-01-02');
+    await page.waitForSelector('a[href*="from=2026-01-02"]');
+    assert.equal(await hint.count(), 0);
+    assert.ok(await print.isEnabled());
+    assert.equal(await csv.getAttribute('href'), '/api/export/report.csv?from=2026-01-02&to=2026-01-26');
+    await page.close();
+  });
+
   await t.test('3. The old Analytics address opens Reports', async () => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     await route(page);
@@ -254,6 +321,9 @@ test('Reports', async (t) => {
     assert.equal(await page.locator('.month-tip-title').innerText(), 'March 2026');
     const tip = await page.locator('.month-tip').boundingBox();
     assert.ok(tip.x >= 0 && tip.x + tip.width <= 320, JSON.stringify(tip));
+    const plot = await chart.boundingBox();
+    assert.ok(tip.y >= plot.y + plot.height, 'The tapped readout sits below the plot');
+    assert.equal(await page.locator('.period-select select').inputValue(), 'year');
     await page.locator('#months-title').tap();
     assert.equal(await page.locator('.month-tip').count(), 0);
 
@@ -262,9 +332,36 @@ test('Reports', async (t) => {
     await page.close();
   });
 
+  await t.test('7b. A long package name and eight-figure costs stay inside the narrow report', async () => {
+    const page = await browser.newPage({ viewport: { width: 320, height: 568 } });
+    await route(page);
+    const body = report('2026-01-01', '2026-12-31', '2026-10-13');
+    body.revenueByPackage[0].label = 'B'.repeat(60);
+    Object.assign(body.monthly[1], { revenue: 11200000, costs: 12000000, afterCosts: -800000 });
+    await page.route('**/api/reports**', (r) => r.fulfill({ json: body }));
+    await page.goto(`${BASE_URL}/reports`);
+    const summary = page.locator('.report-findings');
+    await summary.waitFor();
+    await page.evaluate(() => document.fonts.ready);
+    assert.ok((await summary.innerText()).includes(body.revenueByPackage[0].label));
+    assert.ok(await summary.evaluate((el) => el.scrollWidth <= el.clientWidth), 'Every summary line fits');
+
+    const chart = page.locator('.month-chart');
+    await chart.focus();
+    await page.keyboard.press('ArrowRight');
+    const readout = page.locator('.month-tip');
+    assert.equal(await readout.locator('.month-tip-title').innerText(), 'February 2026');
+    const box = await chart.boundingBox();
+    const tip = await readout.boundingBox();
+    assert.ok(tip.y >= box.y + box.height, 'Revenue and cost columns stay visible');
+    assert.ok(await readout.evaluate((el) => el.scrollWidth <= el.clientWidth));
+    assert.deepEqual(await readout.locator('strong').allInnerTexts(), ['₱11,200,000', '₱12,000,000', '−₱800,000']);
+    await page.close();
+  });
+
   await t.test('8. The month chart reads out the month under the pointer, or stepped to with the arrow keys', async () => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
-    await route(page);
+    const requests = await route(page);
     await page.goto(`${BASE_URL}/reports`);
     const chart = page.locator('.month-chart');
     await chart.waitFor();
@@ -287,8 +384,23 @@ test('Reports', async (t) => {
     assert.equal(await title.innerText(), 'February 2026');
     assert.deepEqual(await figures(), ['₱0', '₱600', '−₱600']);
     assert.equal(await page.locator('.month-tip-net.is-loss').count(), 1);
+    const status = page.locator('.month-chart-box').getByRole('status');
+    assert.ok((await status.innerText()).includes('February 2026'));
+    assert.equal(await status.getAttribute('aria-atomic'), 'true');
     await page.keyboard.press('Escape');
     assert.equal(await page.locator('.month-tip').count(), 0);
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Space');
+    assert.equal(await page.locator('.period-select select').inputValue(), 'year');
+    assert.equal(requests.length, 1, 'A dismissed month cannot open a report');
+
+    await page.keyboard.press('End');
+    assert.equal(await title.innerText(), 'March 2026');
+    await page.keyboard.press('Enter');
+    await page.waitForURL(/from=2026-03-01/);
+    await page.waitForSelector('.report-period-text:focus');
+    await page.keyboard.press('Tab');
+    assert.ok(await page.locator('.band-controls :focus').isVisible(), 'Tab continues at the report controls');
     await page.close();
   });
   await t.test('9. The navy band shows five headline figures, each against the earlier period', async () => {
@@ -360,6 +472,7 @@ test('Reports', async (t) => {
     assert.ok(page.url().includes('from=2026-03-01') && page.url().includes('to=2026-03-31'), page.url());
     assert.equal(await page.locator('.period-select select').inputValue(), 'custom');
     assert.ok((await page.locator('.report-period-text').innerText()).includes('March 2026'));
+    assert.ok(await page.locator('.report-period-text:focus').isVisible());
 
     // The chart does the same for the month under a mouse click.
     await page.locator('.period-select select').selectOption('year');

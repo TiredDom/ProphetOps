@@ -11,7 +11,7 @@
           <span class="band-mark" aria-hidden="true"><UiIcon name="table" /></span>
           <div class="band-heading">
             <p class="band-kicker">Report for</p>
-            <p class="report-period-text" aria-live="polite">
+            <p ref="reportHeading" class="report-period-text" tabindex="-1" aria-live="polite">
               <strong>{{ periodLabel }}</strong>
               <template v-if="data && previousLabel">, compared with {{ previousRelation }}<strong>{{ previousLabel }}</strong></template>
               <template v-else-if="data && data.totalsScope === 'lifetime'"> · every recorded month</template>
@@ -26,14 +26,21 @@
               :earliest="knownRange.earliest"
               :latest="knownRange.latest"
               custom-dates-only
+              @validity-change="datesValid = $event"
             />
             <!-- What can be done with the report on show: print it, or take its figures away as a file. -->
             <span class="band-actions">
-              <button class="secondary-button" type="button" :disabled="!data" @click="printReport">
+              <button class="secondary-button" type="button" :disabled="!canUseReport" @click="printReport">
                 <UiIcon name="printer" />
                 Print
               </button>
-              <a class="secondary-button" :href="exportHref" title="Download the month-by-month figures for this period as a CSV file">
+              <a
+                class="secondary-button"
+                role="link"
+                :href="exportHref"
+                :aria-disabled="!canUseReport || undefined"
+                title="Download the month-by-month figures for this period as a CSV file"
+              >
                 <UiIcon name="download" />
                 Export CSV
               </a>
@@ -54,7 +61,7 @@
             </span>
           </li>
         </ul>
-        <p v-else-if="loading" class="band-wait">Getting the figures…</p>
+        <p v-else-if="loading" class="band-wait" role="status">Getting the figures…</p>
         <p v-if="data" class="band-basis">Gross revenue uses full booking values, including unpaid amounts. Actual payments may differ.</p>
       </section>
 
@@ -149,6 +156,7 @@
               :viewBox="`0 0 ${chartWidth} ${chartHeight}`"
               role="img"
               :aria-label="chartLabel"
+              :aria-description="data.monthly.length > 1 ? 'Use Left and Right Arrow to read a month, Enter to open it, or Escape to dismiss.' : undefined"
               tabindex="0"
               @pointerdown="pointAt"
               @pointermove="pointAt"
@@ -177,14 +185,16 @@
               </g>
             </svg>
 
-            <!-- The month being read, beside its columns. The table below holds the same figures. -->
-            <div v-if="activeMonth" ref="tip" class="month-tip" :style="tipPosition" aria-hidden="true">
-              <p class="month-tip-title">{{ activeMonth.name }}</p>
-              <p class="month-tip-row"><i class="tip-key key-revenue"></i><strong>{{ peso(activeMonth.revenue) }}</strong>Revenue</p>
-              <p class="month-tip-row"><i class="tip-key key-costs"></i><strong>{{ peso(activeMonth.costs) }}</strong>Costs</p>
-              <p class="month-tip-row month-tip-net" :class="{ 'is-loss': activeMonth.afterCosts < 0 }">
-                <i class="tip-key"></i><strong>{{ peso(activeMonth.afterCosts) }}</strong>After costs
-              </p>
+            <!-- Keep the live region mounted so the first selection is announced too. -->
+            <div role="status" aria-atomic="true">
+              <div v-if="activeMonth" class="month-tip" :style="tipPosition">
+                <p class="month-tip-title">{{ activeMonth.name }}</p>
+                <p class="month-tip-row"><i class="tip-key key-revenue"></i>Revenue <strong>{{ peso(activeMonth.revenue) }}</strong></p>
+                <p class="month-tip-row"><i class="tip-key key-costs"></i>Costs <strong>{{ peso(activeMonth.costs) }}</strong></p>
+                <p class="month-tip-row month-tip-net" :class="{ 'is-loss': activeMonth.afterCosts < 0 }">
+                  <i class="tip-key"></i>After costs <strong>{{ peso(activeMonth.afterCosts) }}</strong>
+                </p>
+              </div>
             </div>
           </div>
 
@@ -313,6 +323,9 @@ import { dayBefore, dayCount, describeRange, isIsoDate, isPeriodKey, resolvePeri
 const data = ref<ReportsData | null>(null);
 const loading = ref(true);
 const error = ref('');
+const reportHeading = ref<HTMLElement | null>(null);
+const datesValid = ref(true);
+const canUseReport = computed(() => datesValid.value && data.value !== null);
 const { today, businessName, load: loadToday } = useBusinessDate();
 
 // A year to date is the usual report; any period can be chosen and kept in the address.
@@ -335,9 +348,12 @@ const periodKey = computed<PeriodKey>({
 const range = computed(() => resolvePeriod(periodKey.value, today.value, filters.from, filters.to));
 
 const exportHref = computed(() => {
+  if (!canUseReport.value || !data.value) return undefined;
+  // The export must use the same period as the figures on screen, including the original end date.
+  const { from, to } = data.value.period;
   const params = new URLSearchParams();
-  if (range.value?.from) params.set('from', range.value.from);
-  if (range.value?.to) params.set('to', range.value.to);
+  if (from) params.set('from', from);
+  if (to) params.set('to', to);
   const query = params.toString();
   return '/api/export/report.csv' + (query ? '?' + query : '');
 });
@@ -494,10 +510,12 @@ function monthLastDay(month: string): string {
 const band = ref<HTMLElement | null>(null);
 
 /** Switch the whole report to one month, the way a custom range is set from the period controls. */
-function showMonth(month: string) {
+async function showMonth(month: string) {
   filters.period = 'custom';
   filters.from = monthFirstDay(month);
   filters.to = monthLastDay(month);
+  await nextTick();
+  reportHeading.value?.focus({ preventScroll: true });
   band.value?.scrollIntoView({ block: 'start' });
 }
 
@@ -697,8 +715,6 @@ const chartLabel = computed(() => {
 // The month being read: under the pointer, under a finger (a tap, or a slide across the chart),
 // or stepped to with the arrow keys. Null while no month is being read.
 const active = ref<number | null>(null);
-const tip = ref<HTMLElement | null>(null);
-const tipWidth = ref(180);
 
 const activeBar = computed(() => (active.value === null ? null : bars.value[active.value] ?? null));
 
@@ -707,24 +723,15 @@ const activeMonth = computed(() => {
   return m ? { ...m, name: longMonth(m.month) } : null;
 });
 
-/** Beside the month's columns, on whichever side has room, so the columns themselves stay in view. */
+/** Anchor to the side with more space. On narrow plots the readout flows below the chart. */
 const tipPosition = computed(() => {
   const bar = activeBar.value;
   if (!bar) return {};
-  const width = tipWidth.value;
-  const right = bar.center + bar.band / 2 + 8;
-  const left = bar.center - bar.band / 2 - 8 - width;
-  // On a narrow phone neither side may have room: the readout then sits against the far edge,
-  // away from the month, so as little of its columns as possible is covered.
-  const x = right + width <= chartWidth.value ? right
-    : left >= 0 ? left
-    : bar.center > chartWidth.value / 2 ? 0 : Math.max(0, chartWidth.value - width);
-  return { left: `${x}px`, top: `${plotTop}px` };
-});
-
-watch(active, async () => {
-  await nextTick();
-  if (tip.value) tipWidth.value = tip.value.offsetWidth;
+  const gap = bar.width + 1 + 8;
+  const side = bar.center <= chartWidth.value / 2
+    ? { left: `${bar.center + gap}px` }
+    : { right: `${chartWidth.value - bar.center + gap}px` };
+  return { ...side, top: `${plotTop}px` };
 });
 
 watch(data, () => {
@@ -763,11 +770,16 @@ function focusChart() {
 
 function stepMonth(event: KeyboardEvent) {
   const last = bars.value.length - 1;
-  const current = active.value ?? 0;
-  const moves: Record<string, number> = { ArrowRight: current + 1, ArrowLeft: current - 1, Home: 0, End: last };
+  const moves: Record<string, number> = {
+    ArrowRight: (active.value ?? -1) + 1,
+    ArrowLeft: (active.value ?? last + 1) - 1,
+    Home: 0,
+    End: last,
+  };
   if (event.key === 'Escape') active.value = null;
-  else if ((event.key === 'Enter' || event.key === ' ') && bars.value.length > 1 && data.value?.monthly[current]) showMonth(data.value.monthly[current].month);
-  else if (event.key in moves) active.value = Math.max(0, Math.min(last, moves[event.key]));
+  else if (event.key === 'Enter' || event.key === ' ') {
+    if (last > 0 && activeMonth.value) void showMonth(activeMonth.value.month);
+  } else if (event.key in moves) active.value = Math.max(0, Math.min(last, moves[event.key]));
   else return;
   event.preventDefault();
 }
@@ -884,7 +896,8 @@ async function load() {
   const id = ++newest;
   newestDates = dates;
   waiting = true;
-  loading.value = data.value === null;
+  data.value = null;
+  loading.value = true;
   error.value = '';
   try {
     const result = await api.reports(r?.from ?? '', r?.to ?? '');
@@ -921,6 +934,19 @@ onMounted(load);
    would only say it twice. */
 .report-band :deep(.period-caption) {
   display: none;
+}
+
+/* Leave room for the hint before the action row, even when both dates stack. */
+.report-band :deep(.period-range-wrap) {
+  flex-direction: column;
+  gap: 6px;
+}
+
+.report-band :deep(.period-message) {
+  position: static;
+  width: auto;
+  max-width: 100%;
+  box-shadow: none;
 }
 
 /* Headline band: the same navy as the forecast pages, with the period and the five figures. */
@@ -983,6 +1009,12 @@ onMounted(load);
   font-weight: 600;
 }
 
+.report-period-text:focus-visible {
+  outline: 2px solid var(--color-model-on-shell);
+  outline-offset: 3px;
+  border-radius: var(--radius-sm);
+}
+
 .band-controls {
   display: flex;
   flex: 0 1 auto;
@@ -996,6 +1028,11 @@ onMounted(load);
 .band-actions {
   display: flex;
   gap: 8px;
+}
+
+.band-actions [aria-disabled="true"] {
+  opacity: 0.55;
+  cursor: default;
 }
 
 .band-wait {
@@ -1135,6 +1172,7 @@ onMounted(load);
 /* In short: the centrepiece of the summary. */
 .report-findings {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 6px;
   max-width: 80ch;
   margin: 0 0 22px;
@@ -1180,6 +1218,7 @@ onMounted(load);
 .finding-text {
   min-width: 0;
   padding-top: 2px;
+  overflow-wrap: anywhere;
 }
 
 .report-findings strong {
@@ -1378,6 +1417,7 @@ onMounted(load);
 
 .month-chart-box {
   position: relative;
+  container: month-plot / inline-size;
   margin: 4px 0 16px;
 }
 
@@ -1409,7 +1449,7 @@ onMounted(load);
   position: absolute;
   z-index: 2;
   display: grid;
-  grid-template-columns: 12px auto auto;
+  grid-template-columns: 12px auto minmax(0, 1fr);
   gap: 4px 8px;
   padding: 10px 12px;
   border: 1px solid var(--color-border-subtle);
@@ -1417,7 +1457,7 @@ onMounted(load);
   background: var(--color-surface);
   box-shadow: var(--shadow-lg);
   font-size: var(--text-sm);
-  white-space: nowrap;
+  overflow-wrap: anywhere;
   pointer-events: none;
 }
 
@@ -1457,6 +1497,18 @@ onMounted(load);
 
 .month-tip-net.is-loss strong {
   color: var(--color-danger-ink);
+}
+
+@container month-plot (max-width: 520px) {
+  .month-tip {
+    position: static;
+    margin-top: 10px;
+    padding: 10px 0 0;
+    border: 0;
+    border-top: 1px solid var(--color-border-subtle);
+    border-radius: 0;
+    box-shadow: none;
+  }
 }
 
 .grid-line {
@@ -1743,12 +1795,6 @@ onMounted(load);
     flex: 1;
     justify-content: center;
     min-height: 40px;
-  }
-
-  .month-tip {
-    gap: 3px 6px;
-    padding: 8px 10px;
-    font-size: var(--text-xs);
   }
 }
 

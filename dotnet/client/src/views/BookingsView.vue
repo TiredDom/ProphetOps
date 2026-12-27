@@ -2439,10 +2439,6 @@ watch(() => route.query.open, (value) => {
   font-weight: 600;
 }
 
-.month-bar .month-bar-name {
-  white-space: normal;
-}
-
 @container ledger-summary (max-width: 359px) {
   .ledger-stat-action .ledger-chip .ui-icon {
     display: none;

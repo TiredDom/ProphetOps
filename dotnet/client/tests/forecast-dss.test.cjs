@@ -708,7 +708,8 @@ test('The forecast leads Home and follows into the record pages', async (t) => {
   await t.test('14. On wide screens the sidebar folds to its icons, names each on hover, and stays folded', async () => {
     const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     const page = await context.newPage();
-    await route(page);
+    const name = 'Maria Alejandra de la Cruz Santos-Rivera';
+    await route(page, { ...owner, name });
     await page.goto(`${BASE_URL}/expenses`);
     await page.locator('.forecast-pulse').waitFor();
     const sidebar = page.locator('#app-sidebar');
@@ -737,6 +738,13 @@ test('The forecast leads Home and follows into the record pages', async (t) => {
     const tip = page.locator('.rail-tip');
     await tip.waitFor();
     assert.equal(squash(await tip.innerText()), 'Bookings');
+    await sidebar.locator('.sidebar-account-identity').hover();
+    await tip.filter({ hasText: name }).waitFor();
+    assert.equal(squash(await tip.innerText()), `${name} · Owner`);
+    assert.ok(await tip.evaluate((el) => {
+      const bounds = el.getBoundingClientRect();
+      return el.scrollWidth <= el.clientWidth && bounds.top >= 0 && bounds.bottom <= innerHeight;
+    }), 'The entire account name and role fit in the sidebar label');
     await page.locator('.sidebar-search').focus();
     await tip.filter({ hasText: 'Search' }).waitFor();
     await page.mouse.move(700, 500);

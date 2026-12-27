@@ -25,8 +25,10 @@ export function useContentWidth(target: Ref<HTMLElement | null>, fallback: numbe
 
   function attach() {
     measure();
-    if (!target.value || observer || typeof ResizeObserver === 'undefined') return;
-    observer = new ResizeObserver(measure);
+    // Loading a different report can replace the chart element without remounting the page.
+    observer?.disconnect();
+    if (!target.value || typeof ResizeObserver === 'undefined') return;
+    observer ??= new ResizeObserver(measure);
     observer.observe(target.value);
   }
 
