@@ -21,7 +21,7 @@
             <dd class="detail-cell-note">per passenger</dd>
           </div>
           <div class="detail-cell">
-            <dt>Status</dt>
+            <dt>Stock today</dt>
             <dd class="detail-cell-value is-state">
               <span class="record-badge" :class="badge(pkg.status)">{{ stateLabel(pkg.status) }}</span>
             </dd>
@@ -44,6 +44,42 @@
         </div>
       </div>
 
+      <section v-if="demand" class="demand" aria-labelledby="demand-title">
+        <h3 id="demand-title" class="detail-section-title">
+          <UiIcon name="forecast" class="demand-mark" />
+          Expected demand {{ span }}
+        </h3>
+
+        <p v-if="demand.status === 'no-history'" class="demand-text">
+          No passengers were booked on this package<template v-if="basis"> from {{ basis.from }} to {{ basis.to }}</template>,
+          so there is nothing to estimate its demand from.
+        </p>
+
+        <template v-else>
+          <p class="demand-text">
+            About <strong class="model-figure">{{ passengers(demand.expected.value) }}</strong> ·
+            range {{ whole(demand.expected.lower) }} to {{ whole(demand.expected.upper) }}
+          </p>
+          <p class="demand-verdict" :class="demand.status">{{ verdict }}</p>
+          <p class="demand-note">
+            This compares expected bookings with open slots today. Packages have no fixed departure dates.
+            This package accounted for {{ percent(demand.share) }} of passengers booked<template v-if="basis"> from {{ basis.from }} to {{ basis.to }}</template>.
+          </p>
+
+          <div v-if="demand.price && canEdit" class="price-idea">
+            <p class="price-line">
+              {{ demand.price.kind === 'raise' ? 'Price to consider:' : 'A limited offer to consider:' }}
+              <strong>{{ peso(demand.price.suggestedPrice) }}</strong> <span class="price-change">{{ signed(demand.price.changePercent) }}</span>
+              instead of {{ peso(demand.price.currentPrice) }}.
+            </p>
+            <p class="price-note">Saving changes the starting price for new bookings. Existing bookings keep their prices.</p>
+            <button type="button" class="secondary-button price-use" @click="emit('use-price', demand.price.suggestedPrice)">
+              Use this price
+            </button>
+          </div>
+        </template>
+      </section>
+
       <div class="detail-actions">
         <RouterLink
           v-if="canBook && pkg.availableSlots > 0"
@@ -53,7 +89,8 @@
           <UiIcon name="plus" /> Book this package
         </RouterLink>
         <RouterLink class="secondary-button compact-button" :to="{ path: '/bookings', query: { pkg: pkg.id } }">
-          See its bookings <UiIcon name="arrow-right" />
+          {{ activeBookings.length > shownBookings.length ? `See all ${count(activeBookings.length)} bookings` : 'See its bookings' }}
+          <UiIcon name="arrow-right" />
         </RouterLink>
       </div>
 
@@ -98,54 +135,9 @@
                 </div>
               </li>
             </ul>
-            <RouterLink
-              v-if="activeBookings.length > shownBookings.length"
-              class="detail-link who-all"
-              :to="{ path: '/bookings', query: { pkg: pkg.id } }"
-            >
-              See all {{ count(activeBookings.length) }} bookings <UiIcon name="arrow-right" />
-            </RouterLink>
           </template>
           <p v-if="setAsideCount > 0" class="demand-note">
             {{ count(setAsideCount) }} cancelled or removed {{ setAsideCount === 1 ? 'booking' : 'bookings' }} not counted.
-          </p>
-        </template>
-      </section>
-
-      <section v-if="demand" class="demand" aria-labelledby="demand-title">
-        <h3 id="demand-title" class="detail-section-title">
-          <UiIcon name="forecast" class="demand-mark" />
-          Expected demand
-        </h3>
-
-        <p v-if="demand.status === 'no-history'" class="demand-text">
-          No passengers were booked on this package<template v-if="basis"> from {{ basis.from }} to {{ basis.to }}</template>,
-          so there is nothing to estimate its demand from.
-        </p>
-
-        <template v-else>
-          <p class="demand-text">
-            About <strong class="model-figure">{{ passengers(demand.expected.value) }}</strong> are expected
-            {{ span }} ({{ whole(demand.expected.lower) }} to {{ whole(demand.expected.upper) }}), going by its
-            {{ percent(demand.share) }} share of the passengers booked<template v-if="basis"> from {{ basis.from }} to {{ basis.to }}</template>.
-          </p>
-          <p class="demand-verdict" :class="demand.status">{{ verdict }}</p>
-
-          <div v-if="demand.price" class="price-idea">
-            <p class="price-line">
-              {{ demand.price.kind === 'raise' ? 'Price to consider:' : 'A limited offer to consider:' }}
-              <strong>{{ peso(demand.price.suggestedPrice) }}</strong> <span class="price-change">{{ signed(demand.price.changePercent) }}</span>
-              instead of {{ peso(demand.price.currentPrice) }}.
-            </p>
-            <p class="price-note">Bookings already made keep their prices, and nothing changes until you save the package.</p>
-            <button type="button" class="secondary-button price-use" @click="emit('use-price', demand.price.suggestedPrice)">
-              Use this price
-            </button>
-          </div>
-
-          <p class="demand-note">
-            An estimate: packages have no travel dates, so this sets passengers booked by month against the slots open
-            today.
           </p>
         </template>
       </section>
@@ -223,7 +215,7 @@ const span = computed(() => {
   const months = props.demandMonths;
   if (months.length === 0) return 'over the coming months';
   if (months.length === 1) return `in ${months[0]}`;
-  return `from ${months[0]} to ${months[months.length - 1]}`;
+  return `· ${months[0]} to ${months[months.length - 1]}`;
 });
 
 const verdict = computed(() => {
@@ -231,8 +223,8 @@ const verdict = computed(() => {
   if (!d) return '';
   if (d.openSlots === 0) return 'It is full, so these passengers would need slots added.';
   const slots = `${count(d.openSlots)} open ${d.openSlots === 1 ? 'slot' : 'slots'}`;
-  if (d.status === 'likely-short') return `That is more than its ${slots} even at the low end: likely to run short.`;
-  if (d.status === 'could-short') return `The high end is more than its ${slots}: it could run short.`;
+  if (d.status === 'likely-short') return `Likely to run short. Even the low estimate exceeds the ${slots}.`;
+  if (d.status === 'could-short') return `Could run short. The high estimate exceeds the ${slots}.`;
   // The verdict carries the reason for a suggested price, so the price box need not repeat it.
   if (d.price?.kind === 'offer') return `Even the high end would fill no more than half of its ${slots}.`;
   return `Its ${slots} cover even the high end.`;
@@ -273,7 +265,7 @@ const seatParts = computed(() => {
     ...(p.reservedCount > 0
       ? [{ label: 'on hold', value: p.reservedCount, tone: 'is-held', ink: '', hint: 'Seats of bookings not confirmed yet' }]
       : []),
-    { label: 'left', value: p.availableSlots, tone: 'is-left', ink: tone.value, hint: undefined },
+    { label: 'left today', value: p.availableSlots, tone: 'is-left', ink: tone.value, hint: undefined },
   ];
 });
 
@@ -405,6 +397,7 @@ function badge(value: string): string {
 }
 
 .demand-mark {
+  flex: none;
   color: var(--color-model);
   font-size: 17px;
 }
@@ -444,10 +437,8 @@ function badge(value: string): string {
   gap: 6px;
   justify-items: start;
   margin-top: 4px;
-  padding: 12px 14px;
-  border: 1px solid var(--color-model-border);
-  border-radius: var(--radius-md);
-  background: var(--color-model-wash);
+  padding-top: 12px;
+  border-top: 1px solid var(--color-model-border);
 }
 
 .price-line strong {
@@ -587,15 +578,20 @@ function badge(value: string): string {
   inset: 0;
 }
 
-.who-all {
-  justify-self: start;
-}
-
 /* On a phone the row has room for a whole name or the party's size, not both: the name stays, and
    the size is a tap away, on the booking. */
 @container who-list (max-width: 370px) {
   .who-size {
     display: none;
+  }
+
+  .who-meta {
+    flex-wrap: wrap;
+    gap: 2px 12px;
+  }
+
+  .who-facts {
+    white-space: normal;
   }
 }
 </style>

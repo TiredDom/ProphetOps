@@ -126,7 +126,9 @@ async function route(page, user = owner) {
     const measure = new URL(url).searchParams.get('measure') ?? 'revenue';
     return r.fulfill(json(measure === 'passengers' ? passengerForecast : measure === 'bookings' ? bookingForecast : forecast));
   });
-  // Registered after the forecast, so it answers the accuracy test the opened details ask for.
+  await page.route('**/api/forecast/packages**', (r) => r.fulfill(json({ ok: false, packages: [] })));
+  await page.route('**/api/forecast/scenario**', (r) => r.fulfill(json({ ok: false, reason: 'No expense history.' })));
+  // The summary and details share this evaluation.
   await page.route('**/api/forecast/evaluation**', (r) => {
     if (user.role === 'Staff') return r.fulfill({ status: 403, body: '' });
     const measure = new URL(r.request().url()).searchParams.get('measure') ?? 'revenue';
@@ -194,31 +196,65 @@ test('The forecast leads Home and follows into the record pages', async (t) => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     await route(page);
     await page.goto(`${BASE_URL}/home`);
-    await page.waitForSelector('.forecast-headline');
+    const figures = page.locator('.forecast-figures');
+    await figures.waitFor();
+    const total = figures.locator('.forecast-total');
+    const month = figures.locator('.forecast-month');
+    const range = figures.locator('.forecast-range');
+    assert.equal(squash(await total.innerText()), '6-month total ₱8.87M');
+    assert.equal(squash(await month.innerText()), 'Peak · December 2026 ₱2.10M');
+    assert.equal(squash(await range.innerText()), '80% range for December ₱1.12M – ₱3.07M');
 
-    assert.equal(
-      squash(await page.locator('.forecast-headline').innerText()),
-      'Revenue is forecast to climb to a December peak of ₱2.10M, then fall 36% in January 2027.',
-    );
+    // The chart drives both month-specific figures. The total and period stay fixed.
+    const august = page.locator('.month-target').nth(forecast.history.length);
+    await august.hover();
+    assert.equal(squash(await month.innerText()), 'August 2026 ₱1.37M');
+    assert.equal(squash(await range.innerText()), '80% range for August ₱900k – ₱1.84M');
+    await august.click();
+    await page.getByRole('button', { name: 'Next month' }).click();
+    assert.equal(squash(await month.innerText()), 'September 2026 ₱1.14M');
+    assert.equal(squash(await range.innerText()), '80% range for September ₱600k – ₱1.68M');
+    assert.equal(squash(await total.innerText()), '6-month total ₱8.87M');
+    await page.keyboard.press('Escape');
+    assert.equal(squash(await month.innerText()), 'Peak · December 2026 ₱2.10M');
     assert.ok((await page.locator('.overview-subtitle').innerText()).includes('Holt-Winters'), 'The method is named');
     assert.ok((await page.locator('.overview-subtitle').innerText()).includes('37 months of bookings to July 2026'));
+    assert.match(await page.locator('.details-chip').innerText(), /December 2026 · ₱2\.10M/);
+    assert.match(await page.locator('.overview-period').innerText(), /August 2026 – January 2027/);
     const gap = squash(await page.locator('.forecast-gap').innerText());
     assert.ok(gap.includes('No bookings are recorded for August–September 2026'), gap);
     assert.ok(gap.includes('so the forecast is based on bookings up to July 2026'), gap);
     await page.close();
   });
 
-  await t.test('2. Each decision links to the spending in the same month a year earlier', async () => {
+  await t.test('A flat projection has no false peak and its range follows the selected month on touch', async () => {
+    const page = await browser.newPage({ viewport: { width: 375, height: 812 }, hasTouch: true });
+    await route(page);
+    const steps = forecast.steps.map(item => ({ ...item, value: 1710000 }));
+    await page.route('**/api/forecast', r => r.fulfill({ json: { ...forecast, steps } }));
+    await page.goto(BASE_URL + '/home');
+    const figures = page.locator('.forecast-figures');
+    await figures.waitFor();
+    assert.doesNotMatch(await figures.innerText(), /peak/i);
+    await page.locator('.month-target').nth(forecast.history.length + 4).tap();
+    assert.match(await figures.innerText(), /Dec 2026/);
+    assert.match(await figures.innerText(), /₱1.12M – ₱3.07M/);
+    assert.match(await figures.innerText(), /₱10.26M/);
+    await page.close();
+  });
+
+  await t.test('2. Each forecast month links to spending a year earlier exactly once', async () => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     await route(page);
     await page.goto(`${BASE_URL}/home`);
     await page.waitForSelector('.rec-next');
 
     assert.ok((await page.locator('.rec-section-title').innerText()).includes('Decisions to review'));
-    const links = page.locator('.rec-next');
-    assert.equal(await links.count(), 3);
+    const links = page.locator('.brief-action, .rec-next');
+    assert.equal(await links.count(), 2);
+    assert.equal(await links.last().getAttribute('href'), '/expenses?period=custom&from=2026-01-01&to=2026-01-31');
     const peakLink = links.first();
-    assert.equal(squash(await peakLink.innerText()), 'See spending in December 2025');
+    assert.equal(squash(await peakLink.innerText()), 'Compare with December 2025 spending');
     assert.equal(await peakLink.getAttribute('href'), '/expenses?period=custom&from=2025-12-01&to=2025-12-31');
 
     // The decision heading is a real button, so the chart highlight works from the keyboard.
@@ -292,12 +328,11 @@ test('The forecast leads Home and follows into the record pages', async (t) => {
     const band = page.locator('.forecast-band');
     await band.getByText('Busiest month', { exact: true }).waitFor();
     const text = squash(await band.innerText());
-    assert.ok(text.includes('Demand outlook'), text);
+    assert.ok(text.includes('Agency demand'), text);
     assert.ok(text.includes('Busiest month January 2027 About 105 passengers expected'), text);
-    assert.ok(text.includes('Open slots 32 Across every package today'), 'Open slots across every package: ' + text);
-    assert.ok(text.includes('fewer than the passengers expected in the busiest month'), 'Says when the open slots fall short of the peak: ' + text);
-    assert.ok(!text.includes('low on slots'), 'The level cards below cover packages low on slots: ' + text);
-    assert.ok(text.includes('not each package'), 'Says the forecast is not per package');
+    assert.ok(!text.includes('Open slots'), text);
+    assert.match(await band.locator('.outlook-note').innerText(), /whole agency/);
+    assert.match(squash(await page.locator('.ledger-stat', { hasText: 'Open slots today' }).innerText()), /Open slots today 32/);
     assert.equal(await band.locator('.outlook-month').count(), 6);
     assert.equal(squash(await band.locator('.outlook-month.peak .outlook-month-label').innerText()), 'Jan 27');
     assert.equal(squash(await band.locator('.outlook-month.current .outlook-month-label').innerText()), 'Oct');
@@ -309,17 +344,14 @@ test('The forecast leads Home and follows into the record pages', async (t) => {
     await route(page);
     await page.goto(`${BASE_URL}/expenses`);
     const band = page.locator('.forecast-band');
-    // On wide screens the suggestions show straight away, with nothing to open first.
+    await band.locator('.guide-total').waitFor();
+    assert.equal(await band.locator('.guide').isVisible(), false);
+    await band.getByRole('button', { name: /Adjust estimate|Show comparisons/ }).click();
     await band.locator('.guide-list').waitFor();
-    assert.equal(await band.getByRole('button', { name: 'Show details' }).count(), 0);
-    assert.ok(squash(await band.innerText()).includes('From the revenue forecast'));
+    assert.match(squash(await band.innerText()), /same month a year earlier/);
     assert.deepEqual(
       (await band.locator('.guide-list .guide-action').allInnerTexts()).map(squash),
-      [
-        'Review expenses before approving new spending',
-        'Keep December commitments flexible',
-        'Review expense categories before January',
-      ],
+      ['December 2026', 'January 2027'],
     );
     // Two suggestions about December share one button, on the first of them.
     assert.deepEqual(
@@ -344,6 +376,7 @@ test('The forecast leads Home and follows into the record pages', async (t) => {
     // A search and the pending filter that would hide January's only expense.
     await page.goto(`${BASE_URL}/expenses?q=Overhead&pending=1`);
     const band = page.locator('.forecast-band');
+    await band.getByRole('button', { name: /Adjust estimate|Show comparisons/ }).click();
     await band.locator('.guide-list').waitFor();
     await band.locator('.guide-button', { hasText: 'January 2026' }).click();
     await page.waitForURL(/from=2026-01-01&to=2026-01-31/);
@@ -355,63 +388,46 @@ test('The forecast leads Home and follows into the record pages', async (t) => {
     await page.close();
   });
 
-  await t.test('9. Home switches between revenue, bookings and passengers, and words each one', async () => {
-    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
-    await route(page);
-    await page.goto(`${BASE_URL}/home`);
-    await page.waitForSelector('.forecast-headline');
-
-    await page.getByRole('button', { name: 'Passengers', exact: true }).click();
-    await page.waitForURL(/measure=passengers/);
-    await page.waitForSelector('.overview-title:has-text("Passenger forecast")');
-    assert.equal(
-      squash(await page.locator('.forecast-headline').innerText()),
-      'Passenger numbers are forecast to peak in January 2027 at about 105.',
-      'A dip on the way means a peak, not a steady climb',
-    );
-    assert.ok((await page.locator('.overview-subtitle').innerText()).includes('Holt-Winters'));
-    const subline = squash(await page.locator('.forecast-subline').innerText());
-    assert.ok(subline.includes('About 528 passengers') && subline.includes('counted by booking date'), subline);
-    assert.equal(await page.getByRole('button', { name: 'Passengers', exact: true }).getAttribute('aria-pressed'), 'true');
-
-    // Demand decisions open the bookings of the same month last year, never spending.
-    const links = await page.locator('.rec-next').evaluateAll((els) => els.map((el) => [el.textContent.trim(), el.getAttribute('href')]));
-    assert.ok(links.length > 0, 'Decisions have next steps');
-    for (const [label, href] of links) {
-      assert.ok(!href.startsWith('/expenses'), `A passenger decision should not open spending: ${label}`);
+  await t.test('9. Home keeps the two daily queues near the revenue forecast, with no data switcher', async () => {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+    const requests = await route(page);
+    await page.route('**/api/dashboard', (r) => r.fulfill({ json: {
+      ...dashboard, pendingPayments: { count: 10, amount: 1789900 }, lowStockPackages: [packages[0]],
+    } }));
+    await page.goto(`${BASE_URL}/home?measure=passengers`);
+    await page.locator('.overview-title', { hasText: 'Revenue forecast' }).waitFor();
+    assert.equal(await page.getByRole('group', { name: 'What to forecast' }).count(), 0);
+    assert.ok(requests.every((url) => !url.includes('measure=passengers')));
+    const nav = page.locator('.overview-brief .attention-links');
+    const payments = nav.getByRole('link', { name: '10 unpaid bookings' });
+    assert.equal(await payments.getAttribute('href'), '/bookings?payment=unpaid');
+    assert.equal(await nav.getByRole('link', { name: '1 package low on slots' }).getAttribute('href'), '/packages?stock=low');
+    for (const width of [1280, 390, 320]) {
+      await page.setViewportSize({ width, height: 720 });
+      const box = await nav.boundingBox();
+      const figures = await page.locator('.forecast-figures').boundingBox();
+      assert.ok(figures.y + figures.height < 305, JSON.stringify(figures));
+      assert.ok(await page.locator('.forecast-figures dd').evaluateAll(els => els.every(el =>
+        el.scrollWidth <= el.clientWidth + 1 && el.clientHeight <= parseFloat(getComputedStyle(el).lineHeight) + 1
+      )), 'Each forecast value stays on one line');
+      assert.ok(box.y + box.height < 340 && box.x >= 0 && box.x + box.width <= width, JSON.stringify(box));
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
     }
-    assert.ok(
-      links.some(([label, href]) => label.startsWith('See bookings in') && href.startsWith('/bookings?period=custom')),
-      JSON.stringify(links),
-    );
-
-    await page.getByRole('button', { name: 'Bookings', exact: true }).click();
-    await page.waitForURL(/measure=bookings/);
-    await page.waitForSelector('.overview-title:has-text("Bookings forecast")');
-    assert.equal(
-      squash(await page.locator('.forecast-headline').innerText()),
-      'Bookings are forecast to climb to a December peak of about 8, then fall 20% in January 2027.',
-    );
-    const peakLink = page.locator('.rec-next').first();
-    assert.equal(squash(await peakLink.innerText()), 'See packages low on slots');
-    assert.equal(await peakLink.getAttribute('href'), '/packages?stock=low');
-
-    await page.reload();
-    await page.waitForSelector('.overview-title:has-text("Bookings forecast")');
+    await payments.click();
+    await page.waitForURL('**/bookings?payment=unpaid');
     await page.close();
   });
 
-  await t.test('10. The monthly figures and model details speak in the chosen unit', async () => {
+  await t.test('10. The monthly breakdown uses revenue even on an older count link', async () => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     await route(page);
     await page.goto(`${BASE_URL}/home?measure=bookings#forecast-details`);
     await page.waitForSelector('#forecast-details[open] .step-panel');
     const details = squash(await page.locator('#forecast-details').innerText());
-    assert.ok(details.includes('Forecast bookings'), 'The table names its unit');
-    assert.ok(details.includes('Bookings per month, by booking date'), 'The measure is described');
-    assert.ok(details.includes('Average miss (MAE) 1.3 bookings'), 'Misses are counted, not in pesos: ' + details);
-    assert.ok(!details.includes('Average miss in pesos'), 'No peso wording for counts');
-    assert.ok(details.includes('not by travel date'), 'Says what a booking-date count is');
+    assert.ok(details.includes('Forecast revenue'), details);
+    assert.ok(details.includes('Booking revenue (₱)'), details);
+    assert.ok(details.includes('Average miss in pesos (MAE) ₱250,000'), details);
+    assert.ok(details.includes('not profit, cash received or passenger numbers'), details);
     await page.close();
   });
 
@@ -421,14 +437,11 @@ test('The forecast leads Home and follows into the record pages', async (t) => {
     await page.goto(`${BASE_URL}/expenses`);
     const band = page.locator('.forecast-band');
     await band.waitFor();
-    // Folded, a phone shows the first suggestion itself rather than a count of them.
-    const peek = band.locator('.guide-peek');
-    await peek.waitFor();
-    assert.equal(squash(await peek.innerText()), 'Review expenses before approving new spending Revenue peaks in December, about 30% above November');
+    await band.locator('.guide-total').waitFor();
     assert.equal(await band.locator('.guide').isVisible(), false, 'Folded by default');
-    await band.getByRole('button', { name: 'Show details' }).click();
+    await band.getByRole('button', { name: /Adjust estimate|Show comparisons/ }).click();
     assert.equal(await band.locator('.guide').isVisible(), true);
-    assert.equal(await peek.count(), 0, 'Opened, the first suggestion is not shown twice');
+    assert.equal(await band.locator('.guide-button').count(), 2);
     assert.equal(await page.locator('.forecast-pulse').isVisible(), false, 'No sidebar forecast at phone width');
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     assert.ok(overflow <= 0, `Scrolls sideways by ${overflow}px`);

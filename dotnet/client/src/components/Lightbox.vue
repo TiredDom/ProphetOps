@@ -26,7 +26,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue';
+import { computed, ref } from 'vue';
 import { useModalFocus } from '../composables/useModalFocus';
 
 const props = defineProps<{ url: string | null; caption?: string }>();
@@ -35,18 +35,7 @@ const emit = defineEmits<{ close: [] }>();
 const panel = ref<HTMLElement | null>(null);
 const label = computed(() => (props.caption ? `Photo of ${props.caption}` : 'Photo'));
 
-useModalFocus(panel, () => !!props.url);
-
-// Listens in the capture phase and marks the key handled, so a panel underneath the photo
-// stays open when Esc closes the photo.
-function onKeydown(event: KeyboardEvent) {
-  if (event.key !== 'Escape' || !props.url) return;
-  event.preventDefault();
-  emit('close');
-}
-
-onMounted(() => document.addEventListener('keydown', onKeydown, true));
-onUnmounted(() => document.removeEventListener('keydown', onKeydown, true));
+useModalFocus(panel, () => !!props.url, () => emit('close'));
 </script>
 
 <style scoped>

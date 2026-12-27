@@ -1,8 +1,8 @@
 import { nextTick, onBeforeUnmount, onMounted, watch, type Ref } from 'vue';
 
-// Shared across instances: a lightbox can open over a drawer, and whichever closes first must
-// not hand scrolling back to the page while the other overlay is still up.
-let scrollLocks = 0;
+// Search, help and photos can all open over a record. Only the top layer handles keys
+// and returns focus. A lower layer may unmount while navigation is still in progress.
+const layers: Ref<HTMLElement | null>[] = [];
 
 const FOCUSABLE = [
   'a[href]',
@@ -16,9 +16,9 @@ const FOCUSABLE = [
 // Keeps keyboard focus inside an open overlay and hands it back when the overlay closes.
 // aria-modal only tells assistive technology that the rest of the page is inert; without
 // this, Tab still walks out into the navigation behind the panel.
-export function useModalFocus(container: Ref<HTMLElement | null>, isOpen: () => boolean) {
+export function useModalFocus(container: Ref<HTMLElement | null>, isOpen: () => boolean, dismiss: () => void) {
   let opener: HTMLElement | null = null;
-  let locked = false;
+  const onTop = () => layers[layers.length - 1] === container;
 
   function reachable(): HTMLElement[] {
     const root = container.value;
@@ -30,7 +30,13 @@ export function useModalFocus(container: Ref<HTMLElement | null>, isOpen: () => 
   }
 
   function onKeydown(event: KeyboardEvent) {
-    if (event.key !== 'Tab' || !isOpen() || !container.value) return;
+    if (event.defaultPrevented || event.isComposing || !onTop() || !isOpen() || !container.value) return;
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      dismiss();
+      return;
+    }
+    if (event.key !== 'Tab') return;
 
     const items = reachable();
     if (items.length === 0) {
@@ -60,10 +66,8 @@ export function useModalFocus(container: Ref<HTMLElement | null>, isOpen: () => 
   // overflow from reaching the window, so hiding <body>'s overflow left the page scrolling
   // behind the panel.
   function lockScroll() {
-    if (locked) return;
-    locked = true;
-    scrollLocks += 1;
-    if (scrollLocks > 1) return;
+    layers.push(container);
+    if (layers.length > 1) return;
     const root = document.documentElement;
     const scrollbar = window.innerWidth - root.clientWidth;
     // A reserved scrollbar gutter (app.css) stays when the overflow is hidden, so the page
@@ -74,10 +78,10 @@ export function useModalFocus(container: Ref<HTMLElement | null>, isOpen: () => 
   }
 
   function releaseScroll() {
-    if (!locked) return;
-    locked = false;
-    scrollLocks = Math.max(0, scrollLocks - 1);
-    if (scrollLocks > 0) return;
+    const index = layers.indexOf(container);
+    if (index < 0) return;
+    layers.splice(index, 1);
+    if (layers.length) return;
     const root = document.documentElement;
     root.style.overflow = '';
     root.style.paddingRight = '';
@@ -88,15 +92,18 @@ export function useModalFocus(container: Ref<HTMLElement | null>, isOpen: () => 
       opener = document.activeElement as HTMLElement | null;
       lockScroll();
       await nextTick();
-      container.value?.focus();
+      if (onTop()) container.value?.focus();
     } else {
+      const restore = onTop();
       releaseScroll();
-      // Returning focus to whatever opened the panel keeps a keyboard user where they were,
-      // rather than dropping them back at the top of the document.
-      if (opener?.isConnected) opener.focus();
+      const parent = layers[layers.length - 1]?.value;
+      if (restore) {
+        if (opener?.isConnected && (!parent || parent.contains(opener))) opener.focus();
+        else parent?.focus();
+      }
       opener = null;
     }
-  });
+  }, { immediate: true });
 
   onMounted(() => document.addEventListener('keydown', onKeydown));
 

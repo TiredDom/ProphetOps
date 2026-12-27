@@ -115,11 +115,10 @@
         </template>
       </Drawer>
 
-      <!-- The forecast in one place: a folded navy line, opening to the spending advice and, under it,
-           what the coming months could leave after costs. -->
       <SpendingGuide
         v-if="!loading && expenses.length"
-        :active-from="periodKey === 'custom' ? filters.from : ''"
+        :active-from="periodKey === 'custom' && !filters.q && !filters.category && !pendingOnly ? filters.from : ''"
+        :active-to="filters.to"
         @show-month="showMonth"
       />
 
@@ -245,8 +244,7 @@
           </div>
         </div>
 
-        <!-- 4. The expenses, a month at a time. Months start folded to one line each: the month, how
-             many expenses, any still pending, and the month's total. -->
+        <!-- The first month is open. Folded months keep their count, pending count and total. -->
         <template v-if="matching.length">
           <div v-if="stacked" class="ledger-months">
             <section
@@ -674,7 +672,7 @@ function totalsOf(items: ExpenseRow[]): MonthTotals {
   };
 }
 
-// In date order every month is listed, since months start folded to one line each;
+// In date order every month has its own summary;
 // sorted by amount, the list is one run of expenses shown fifty at a time.
 const sections = computed(() =>
   byDate.value
@@ -693,8 +691,7 @@ const listedSections = computed(() => (byDate.value ? sections.value.slice(0, mo
 const monthChoices = reactive(new Map<string, boolean>());
 const allMonths = computed(() => (byDate.value ? monthKeys(sorted.value, (e) => e.date) : []));
 
-// Months start folded, as a list of one line each. A short list, a search or a single month opens,
-// since folding would only hide the few expenses being looked for.
+// As in Bookings, open short results in full and the first month of a longer list.
 const autoOpen = computed(
   () =>
     allMonths.value.length <= 1 ||
@@ -703,7 +700,7 @@ const autoOpen = computed(
 );
 
 function isOpen(key: string): boolean {
-  return monthChoices.get(key) ?? autoOpen.value;
+  return monthChoices.get(key) ?? (autoOpen.value || key === allMonths.value[0]);
 }
 
 /** Whether a section's expenses are on show; a list not in date order has no months to fold. */
@@ -845,9 +842,13 @@ const shownRows = computed(() => listedSections.value.flatMap((section) => (mont
 const selectableShown = computed(() => shownRows.value.filter((e) => !e.voided));
 const allShownSelected = computed(() => selectableShown.value.length > 0 && selectableShown.value.every((e) => selected.has(e.id)));
 const someShownSelected = computed(() => selectableShown.value.some((e) => selected.has(e.id)));
-const selectedExpenses = computed(() => expenses.value.filter((e) => selected.has(e.id) && !e.voided));
+const selectedExpenses = computed(() => selectableShown.value.filter((e) => selected.has(e.id)));
 const selectedPending = computed(() => selectedExpenses.value.filter((e) => e.paymentStatus !== 'Paid'));
-const selectionDetail = computed(() => `${peso(selectedExpenses.value.reduce((sum, e) => sum + e.amount, 0))} in all`);
+const selectionDetail = computed(() => {
+  const total = selectedExpenses.value.reduce((sum, e) => sum + e.amount, 0);
+  const single = selectedExpenses.value.length === 1 ? `${selectedExpenses.value[0].id} · ` : '';
+  return `${single}${peso(total)} in all`;
+});
 
 function toggle(e: ExpenseRow) {
   if (e.voided) return;
@@ -875,6 +876,7 @@ function onCheck(e: ExpenseRow, event: MouseEvent) {
 }
 
 function toggleAllShown() {
+  lastChecked = null;
   if (allShownSelected.value) for (const e of selectableShown.value) selected.delete(e.id);
   else for (const e of selectableShown.value) selected.add(e.id);
 }
@@ -889,10 +891,15 @@ function toggleSelecting() {
   if (!selecting.value) clearSelection();
 }
 
-// A filter that hides an expense also lets go of it, so nothing unseen is changed.
-watch(matching, (list) => {
+// Folding, filtering or changing the sort can all move a selection out of view.
+watch(selectableShown, (list) => {
+  if (!selected.size && !lastChecked) return;
   const still = new Set(list.map((e) => e.id));
+  const before = selected.size;
   for (const id of [...selected]) if (!still.has(id)) selected.delete(id);
+  if (lastChecked && !still.has(lastChecked)) lastChecked = null;
+  const removed = before - selected.size;
+  if (removed && !bulkBusy.value) toast.info(`Removed ${countLabel(removed)} from the selection. Only visible expenses stay selected.`);
 });
 
 /** Marks each selected pending expense as paid, one at a time, and says plainly if any failed. */

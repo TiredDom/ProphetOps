@@ -23,7 +23,13 @@
           <button type="button" class="palette-close" @click="closePalette">Esc</button>
         </div>
 
-        <div id="palette-results" ref="list" class="palette-results" role="listbox" aria-label="Results">
+        <div v-if="unavailable.length" class="palette-warning" role="status">
+          <span>Couldn’t search {{ unavailable.join(', ') }}. Results may be incomplete.</span>
+          <button type="button" class="secondary-button compact-button" :disabled="loadingRecords" @click="retryRecords">
+            {{ loadingRecords ? 'Retrying…' : 'Retry' }}
+          </button>
+        </div>
+        <div id="palette-results" ref="list" class="palette-results" role="listbox" aria-label="Results" :aria-busy="loadingRecords">
           <div
             v-for="group in groups"
             :key="group.key"
@@ -56,7 +62,7 @@
           </div>
 
           <p v-if="loadingRecords && searching" class="palette-note">Looking through the records…</p>
-          <p v-else-if="!flat.length" class="palette-note">
+          <p v-else-if="!flat.length && !unavailable.length" class="palette-note">
             Nothing matches “{{ query.trim() }}”. Try part of a client, package, ID or page name.
           </p>
         </div>
@@ -114,7 +120,7 @@ const list = ref<HTMLElement | null>(null);
 const query = ref('');
 const activeIndex = ref(0);
 
-useModalFocus(panel, () => state.paletteOpen);
+useModalFocus(panel, () => state.paletteOpen, closePalette);
 
 const role = computed(() => auth.user?.role);
 const recents = computed(() => useRecentsFor(auth.user?.email).value);
@@ -127,6 +133,7 @@ const records = ref<{ bookings: Booking[]; packages: PackageRow[]; expenses: Exp
   people: [],
 });
 const loadingRecords = ref(false);
+const unavailable = ref<string[]>([]);
 let loadedAt = 0;
 
 async function loadRecords() {
@@ -145,8 +152,17 @@ async function loadRecords() {
     expenses: expenses.status === 'fulfilled' && expenses.value ? expenses.value : [],
     people: people.status === 'fulfilled' && people.value ? people.value : [],
   };
-  loadedAt = Date.now();
+  const sources = ['bookings', 'packages', 'expenses', 'team accounts'];
+  const responses = [bookings, packages, expenses, people];
+  unavailable.value = sources.filter((_, index) => responses[index].status === 'rejected');
+  loadedAt = unavailable.value.length ? 0 : Date.now();
+  activeIndex.value = 0;
   loadingRecords.value = false;
+}
+
+function retryRecords() {
+  input.value?.focus();
+  void loadRecords();
 }
 
 function go(path: string) {
@@ -208,8 +224,6 @@ const actions = computed<PaletteItem[]>(() => {
     { needs: '/packages', domId: 'palette-act-low', label: 'Show packages low on slots', icon: 'alert', terms: 'seats full critical', run: () => go('/packages?stock=low') },
     { needs: '/expenses', domId: 'palette-act-pending', label: 'Show expenses still owed', icon: 'wallet', terms: 'pending unpaid', run: () => go('/expenses?pending=1') },
     { needs: '/home', domId: 'palette-act-forecast', label: 'See the revenue forecast', icon: 'forecast', terms: 'holt-winters prediction', run: () => go('/home') },
-    { needs: '/home', domId: 'palette-act-forecast-bookings', label: 'Forecast bookings', icon: 'forecast', terms: 'demand holt-winters', run: () => go('/home?measure=bookings') },
-    { needs: '/home', domId: 'palette-act-forecast-passengers', label: 'Forecast passengers', icon: 'forecast', terms: 'demand pax holt-winters', run: () => go('/home?measure=passengers') },
     { needs: '/reports', domId: 'palette-act-report', label: 'Report for this year', icon: 'table', terms: 'reports totals compare', run: () => go('/reports') },
     { needs: '/bookings', domId: 'palette-act-export', label: 'Export bookings as CSV', icon: 'download', terms: 'download spreadsheet', run: () => { window.location.assign('/api/export/bookings.csv'); } },
     { needs: '', domId: 'palette-act-shortcuts', label: 'Keyboard shortcuts', icon: 'keyboard', keys: '?', terms: 'keys help', run: () => openHelp('shortcuts') },
@@ -340,11 +354,6 @@ function onKeydown(event: KeyboardEvent) {
       event.preventDefault();
       if (activeItem.value) choose(activeItem.value);
       break;
-    case 'Escape':
-      event.preventDefault();
-      event.stopPropagation();
-      closePalette();
-      break;
   }
 }
 
@@ -402,6 +411,22 @@ watch(
 .palette-field-icon {
   color: var(--color-text-muted);
   font-size: 18px;
+}
+
+.palette-field:focus-within {
+  border-color: var(--color-primary);
+  box-shadow: inset 0 -1px var(--color-primary);
+}
+
+.palette-warning {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+  align-items: center;
+  padding: 10px 16px;
+  background: var(--tone-warning-surface);
+  color: var(--tone-warning-ink);
+  font-size: var(--text-sm);
 }
 
 .palette-input {

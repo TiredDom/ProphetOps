@@ -1,19 +1,39 @@
 <template>
-  <section class="details-block accuracy-block" aria-labelledby="accuracy-title" :aria-busy="loading && !test">
+  <div v-if="summary" class="accuracy-summary" role="status">
+    <template v-if="loading">Checking past forecasts…</template>
+    <template v-else-if="error">
+      Couldn’t check past forecasts.
+      <button type="button" @click="retry">Retry accuracy test</button>
+    </template>
+    <template v-else-if="test && !test.ok">
+      Accuracy test needs {{ test.monthsRequired }} months. {{ test.monthsAvailable }} recorded.
+    </template>
+    <template v-else-if="test?.ok && results && overall">
+      <span class="accuracy-caption">
+        <strong>Average error</strong>
+        <span>{{ overall.forecasts }} {{ test.dataSource.usingSample ? 'sample' : 'past' }} {{ overall.forecasts === 1 ? 'forecast' : 'forecasts' }}</span>
+      </span>
+      <span class="error-pair">Holt-Winters <strong>{{ results.model }}</strong></span>
+      <span class="error-pair">Repeating last year <strong>{{ results.baseline }}</strong></span>
+      <button type="button" aria-controls="forecast-details" @click="emit('show-test')">View test</button>
+    </template>
+    <template v-else>Accuracy comparison unavailable.</template>
+  </div>
+  <section v-else class="details-block accuracy-block" aria-labelledby="accuracy-title" :aria-busy="loading">
     <div class="accuracy-head">
-      <h3 id="accuracy-title" class="accuracy-heading">
+      <h3 id="accuracy-title" class="accuracy-heading" tabindex="-1">
         <UiIcon name="forecast" class="accuracy-mark" />
         Accuracy on months it had not seen
       </h3>
-      <a v-if="test?.ok" class="accuracy-download" :href="csvUrl" download>
+      <a v-if="test?.ok && !error && !loading && results" class="accuracy-download" :href="csvUrl" download>
         <UiIcon name="download" />
         Download the test as CSV
       </a>
     </div>
 
-    <Skeleton v-if="loading && !test" :rows="3" />
+    <Skeleton v-if="loading" :rows="3" />
 
-    <div v-else-if="error && !test" class="accuracy-problem" role="alert">
+    <div v-else-if="error" class="accuracy-problem" role="alert">
       <p>{{ error }}</p>
       <button type="button" class="secondary-button" @click="retry">Try again</button>
     </div>
@@ -23,7 +43,7 @@
       check. {{ test.monthsAvailable }} {{ test.monthsAvailable === 1 ? 'is' : 'are' }} recorded so far.
     </p>
 
-    <template v-else-if="test?.ok && overall">
+    <template v-else-if="test?.ok && overall && results">
       <div class="accuracy-lead">
         <p>
           The forecast was rerun from each of {{ test.origins }} past {{ test.origins === 1 ? 'month' : 'months' }},
@@ -31,16 +51,9 @@
           {{ test.firstTestedMonth }} to {{ test.lastTestedMonth }}: {{ overall.forecasts }} forecasts in all.
         </p>
         <p>
-          <template v-if="overall.mape != null">
-            It missed by <strong class="model-figure">{{ percent(overall.mape) }}</strong> on average
-            (about {{ miss(overall.mae) }} a month), against <strong>{{ percent(overall.seasonalNaiveMape) }}</strong>
-            for repeating the same month last year.
-          </template>
-          <template v-else>
-            It missed by about <strong class="model-figure">{{ miss(overall.mae) }}</strong> a month on average,
-            against {{ miss(overall.seasonalNaiveMae) }} for repeating the same month last year.
-          </template>
-          {{ comparison }}
+          It missed by <strong class="model-figure">{{ results.model }}</strong> on average<template v-if="results.asPercent"> (about {{ miss(overall.mae) }} a month)</template>,
+          against <strong>{{ results.baseline }}</strong> for repeating the same month last year.
+          {{ results.comparison }}
         </p>
         <p>
           The recorded figure fell inside the 80% range in {{ overall.insideRange }} of {{ overall.forecasts }} forecasts
@@ -85,12 +98,12 @@
       </div>
 
       <p class="accuracy-note">
-        A miss is the average difference from the recorded figure, as a share of it; months with nothing recorded
-        are left out. The test reads the months recorded in ProphetOps and shows how the method did on them. It is
-        not a promise about the months ahead.
+        A miss is the absolute difference from the recorded figure. Percentage errors exclude months with zero
+        recorded. These results describe past forecasts and may change as new bookings come in.
         <template v-if="test.dataSource.usingSample"> These are sample months, not recorded bookings.</template>
       </p>
     </template>
+    <p v-else class="accuracy-lead">Accuracy comparison unavailable.</p>
   </section>
 </template>
 
@@ -102,7 +115,8 @@ import { formatMiss } from '../../forecastUnits';
 import Skeleton from '../Skeleton.vue';
 import UiIcon from '../UiIcon.vue';
 
-const props = defineProps<{ measure: ForecastMeasure; active: boolean }>();
+const props = defineProps<{ measure: ForecastMeasure; summary?: boolean }>();
+const emit = defineEmits<{ 'show-test': [] }>();
 
 const evaluation = useForecastEvaluation(() => props.measure);
 const test = computed(() => evaluation.state.value.data);
@@ -112,25 +126,31 @@ const overall = computed(() => test.value?.overall ?? null);
 
 const csvUrl = computed(() => `/api/export/forecast-test.csv?measure=${props.measure}`);
 
-// The test reruns the forecast from every past month, so it waits until the details are open.
-watch(
-  () => [props.active, props.measure] as const,
-  ([active]) => {
-    if (active) void evaluation.load();
-  },
-  { immediate: true },
-);
+// Only the summary requests a test. The full table reads the same per-measure result.
+if (props.summary) watch(() => props.measure, () => void evaluation.load(), { immediate: true });
 
 function retry() {
   void evaluation.load(true);
 }
 
-const comparison = computed(() => {
-  const skill = overall.value?.skillVsSeasonalNaive;
-  if (skill == null) return '';
-  if (skill >= 0.005) return `That is a ${Math.round(skill * 100)}% smaller miss.`;
-  if (skill <= -0.005) return 'On these months, repeating the same month last year did better.';
-  return 'The two did about the same.';
+// The API's skill score compares absolute errors. Compare like units at the precision shown
+// here instead, since a percentage comparison can favour a different method.
+const results = computed(() => {
+  const row = overall.value;
+  if (!row?.forecasts) return null;
+  const asPercent = Number.isFinite(row.mape) && Number.isFinite(row.seasonalNaiveMape);
+  const model = asPercent ? row.mape! : row.mae;
+  const baseline = asPercent ? row.seasonalNaiveMape! : row.seasonalNaiveMae;
+  if (!Number.isFinite(model) || !Number.isFinite(baseline)) return null;
+  const format = asPercent ? percent : miss;
+  return {
+    asPercent,
+    model: format(model),
+    baseline: format(baseline),
+    comparison: format(model) === format(baseline) ? 'The two did about the same.'
+      : model < baseline ? 'Holt-Winters missed less on these months.'
+        : 'Repeating the same month last year missed less on these months.',
+  };
 });
 
 function percent(value: number | null | undefined): string {
@@ -152,6 +172,81 @@ function smaller(value: number | null, other: number | null): boolean {
 </script>
 
 <style scoped>
+.accuracy-summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  padding: 12px 24px;
+  border-top: 1px solid var(--color-border-subtle);
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+  line-height: 1.4;
+}
+
+.accuracy-caption {
+  display: grid;
+  gap: 1px;
+}
+
+.accuracy-caption span {
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+}
+
+.error-pair {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.accuracy-summary strong {
+  color: var(--color-text-primary);
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+  font-size: var(--text-base);
+}
+
+.accuracy-summary button {
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-model-ink);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  cursor: pointer;
+}
+
+@container overview (width < 650px) {
+  .accuracy-summary {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 8px;
+    padding: 10px 14px 14px;
+  }
+
+  .accuracy-summary button { grid-area: 1 / 2; }
+  .error-pair { grid-column: 1 / -1; justify-content: space-between; }
+}
+
+.accuracy-summary button:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+.accuracy-heading {
+  scroll-margin-top: 80px;
+}
+
+@media (max-width: 760px) {
+  .accuracy-summary button {
+    min-height: 44px;
+  }
+}
+
 .accuracy-head {
   display: flex;
   flex-wrap: wrap;

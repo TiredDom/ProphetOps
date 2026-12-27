@@ -42,8 +42,8 @@ function scenario(basis, share, extra = {}) {
       revenueUpper: revenueUpper[i],
       costs,
       afterCosts: keep(revenue[i]),
-      afterCostsLower: keep(revenueLower[i]),
-      afterCostsUpper: keep(revenueUpper[i]),
+      afterCostsLower: Math.min(keep(revenueLower[i]), keep(revenueUpper[i])),
+      afterCostsUpper: Math.max(keep(revenueLower[i]), keep(revenueUpper[i])),
     };
   });
   return {
@@ -210,15 +210,11 @@ function scenarioWorld() {
   };
 }
 
-// The estimate closes the spending band's list; its workings open under it. Phones fold the band
-// first, so it is opened there before the estimate can be reached.
+// The estimate is one step from the ledger, including on the narrowest phones.
 async function openScenario(page) {
   const band = page.locator('section.forecast-band');
-  const total = band.locator('.guide-total');
-  const unfold = band.getByRole('button', { name: 'Show details' });
-  await total.or(unfold).first().waitFor();
-  if (await unfold.isVisible()) await unfold.click();
-  await total.filter({ hasText: 'left after costs' }).waitFor();
+  await band.locator('.guide-total').filter({ hasText: 'Estimated revenue after costs' }).waitFor();
+  assert.equal(await band.locator('.band-sheet').isVisible(), false);
   await band.getByRole('button', { name: 'Adjust estimate' }).click();
   const panel = band.locator('.band-sheet');
   await panel.locator('.scenario-table').waitFor();
@@ -278,16 +274,13 @@ test('Planning with the forecast: the cost scenario and package demand', async (
     await page.goto(`${BASE_URL}/expenses`);
     const band = page.locator('section.forecast-band');
     const total = band.locator('.guide-total');
-    await total.filter({ hasText: 'left after costs' }).waitFor();
+    await total.filter({ hasText: 'Estimated revenue after costs' }).waitFor();
     const expected = scenario('share', 0.4188);
-    // The estimate closes the band's list, open on wide screens: its figure and months, then the
-    // assumption behind it. This mocked revenue forecast does not load, so the band says so above it.
     assert.equal(
       await text(total.locator('.guide-action')),
-      `About ₱${(expected.total.afterCosts / 1000).toFixed(1)}k left after costs, Oct 2026 to Mar 2027`,
+      `Estimated revenue after costs ₱${(expected.total.afterCosts / 1000).toFixed(1)}k · Oct 2026 to Mar 2027`,
     );
     assert.equal(await text(total.locator('.guide-finding')), 'If spending stays at 41.9% of revenue');
-    assert.match(await text(band.locator('.guide-note')), /^The forecast could not be loaded, so there are no suggestions right now\. Try again$/);
     assert.equal(await page.locator('details.scenario').count(), 0, 'No separate card on the Expenses page');
     assert.deepEqual(seen.scenario, ['?basis=share'], 'The first answer uses the server’s recorded share');
 
@@ -296,17 +289,18 @@ test('Planning with the forecast: the cost scenario and package demand', async (
     const adjust = band.getByRole('button', { name: 'Adjust estimate' });
     assert.equal(await adjust.getAttribute('aria-expanded'), 'false');
     await adjust.click();
-    assert.equal(await adjust.getAttribute('aria-expanded'), 'true');
+    assert.equal(await band.getByRole('button', { name: 'Hide details' }).getAttribute('aria-expanded'), 'true');
     await panel.locator('.scenario-table').waitFor();
-    assert.equal(await text(panel.getByRole('heading', { level: 3 })), 'What the coming months could leave after costs');
+    assert.equal(await text(panel.getByRole('heading', { level: 3 })), 'Spending assumptions');
+    assert.equal(await text(panel.locator('.guide-note')), 'Could not load the forecast for comparison. Try again');
     assert.equal(await page.locator('#scenario-share').inputValue(), '41.9');
     assert.equal(await text(panel.locator('.share-note')), 'Spending took 41.9% of revenue from October 2025 to September 2026.');
     assert.equal(await panel.getByRole('button', { name: /Use the recorded/ }).count(), 0, 'No reset while the recorded share is in use');
 
     const lead = await text(panel.locator('.scenario-lead'));
     const peso = (value) => `₱${Math.round(value).toLocaleString('en-PH')}`;
-    assert.match(lead, /^If spending keeps taking the 41\.9% of revenue it took from October 2025 to September 2026, the 6 months from October 2026 to March 2027 would leave about/);
-    assert.ok(lead.includes(`${peso(expected.total.afterCosts)} after costs.`), lead);
+    assert.match(lead, /^For October 2026 to March 2027, estimated revenue after costs is/);
+    assert.ok(lead.includes(`${peso(expected.total.afterCosts)} if spending stays at 41.9% of revenue.`), lead);
     assert.ok(lead.includes(`${peso(expected.total.afterCostsLower)} to ${peso(expected.total.afterCostsUpper)}.`), lead);
 
     const rows = await panel.locator('.scenario-table tbody tr').allInnerTexts();
@@ -317,7 +311,7 @@ test('Planning with the forecast: the cost scenario and package demand', async (
     assert.equal(first[2], peso(expected.months[0].costs));
     assert.match(first[3], new RegExp(`^${peso(expected.months[0].afterCosts)}`));
     assert.equal(await panel.locator('td.model-figure').count(), 6, 'Forecast revenue is in the model’s teal');
-    assert.match(await text(panel.locator('.scenario-note').last()), /A scenario, not a forecast/);
+    assert.match(await text(panel.locator('.scenario-note').last()), /does not measure profit or cash on hand/);
     await page.close();
   });
 
@@ -333,20 +327,27 @@ test('Planning with the forecast: the cost scenario and package demand', async (
     await until(() => seen.scenario.includes('?basis=share&share=1.2'));
     assert.deepEqual(seen.scenario, ['?basis=share', '?basis=share&share=1.2'], 'One request for the finished number, none per key');
 
-    await panel.locator('.scenario-lead').filter({ hasText: 'If spending takes 120% of revenue' }).waitFor();
+    await panel.locator('.scenario-lead').filter({ hasText: 'if spending takes 120% of revenue' }).waitFor();
     const total = page.locator('section.forecast-band .guide-total');
-    await total.filter({ hasText: 'short after costs' }).waitFor();
+    await total.filter({ hasText: '−₱' }).waitFor();
     assert.ok(await total.evaluate((el) => el.classList.contains('loss')), 'The row above turns to a loss too');
     assert.equal(await text(total.locator('.guide-finding')), 'If spending takes 120% of revenue');
     const loss = panel.locator('.scenario-lead.lead-loss strong.hl').filter({ hasText: /^−₱/ });
     assert.ok(await loss.count() >= 1, 'A loss reads with the sign before the currency, in bold');
     assert.match(await loss.first().innerText(), /^−₱/);
     assert.equal(await panel.locator('td.after.loss').count(), 6);
+    const lossScenario = scenario('share', 1.2);
+    const signed = (v) => '−₱' + Math.abs(v).toLocaleString('en-PH');
+    assert.ok((await text(panel.locator('.scenario-lead'))).includes(
+      `${signed(lossScenario.total.afterCostsLower)} to ${signed(lossScenario.total.afterCostsUpper)}`
+    ));
+    assert.equal(await text(panel.locator('td.after.loss .range').first()), '−₱32.2k to −₱27.2k');
+    assert.match(await text(panel.locator('.scenario-note').last()), /higher revenue means a larger loss/);
 
     await panel.getByRole('button', { name: 'Use the recorded 41.9%' }).click();
     await until(() => seen.scenario.filter((s) => s === '?basis=share').length === 2);
-    await panel.locator('.scenario-lead').filter({ hasText: 'keeps taking the 41.9%' }).waitFor();
-    await total.filter({ hasText: 'left after costs' }).waitFor();
+    await panel.locator('.scenario-lead').filter({ hasText: 'if spending stays at 41.9%' }).waitFor();
+    await total.filter({ hasText: 'Estimated revenue after costs' }).waitFor();
     assert.equal(await text(total.locator('.guide-finding')), 'If spending stays at 41.9% of revenue');
     await page.close();
   });
@@ -372,10 +373,10 @@ test('Planning with the forecast: the cost scenario and package demand', async (
     await page.goto(`${BASE_URL}/expenses`);
     const panel = await openScenario(page);
 
-    await panel.getByLabel('repeats the same month last year').check();
+    await panel.getByLabel('Repeat spending from the same month a year earlier').check();
     await until(() => seen.scenario.includes('?basis=last-year'));
-    await panel.locator('.scenario-lead').filter({ hasText: 'If spending repeats what was spent in the same month a year earlier' }).waitFor();
-    assert.equal(await text(page.locator('.guide-total .guide-finding')), 'If spending repeats the same months last year');
+    await panel.locator('.scenario-lead').filter({ hasText: 'if spending matches each month a year earlier' }).waitFor();
+    assert.equal(await text(page.locator('.guide-total .guide-finding')), 'If spending matches each month a year earlier');
     assert.equal(await page.locator('#scenario-share').count(), 0);
     const first = (await panel.locator('.scenario-table tbody tr').first().innerText()).split('\t').map((c) => c.trim());
     assert.equal(first[2], '₱90,000');
@@ -414,16 +415,35 @@ test('Planning with the forecast: the cost scenario and package demand', async (
     await short.close();
   });
 
+  await t.test('5b. A custom spending share works even when no share is recorded', async () => {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+    const world = scenarioWorld();
+    world.scenario = (params) => {
+      const extra = { recordedShare: null, basisPeriod: { from: 'October 2025', to: 'September 2026', revenue: 0, costs: 0 } };
+      if (params.has('share')) return scenario('share', Number(params.get('share')), extra);
+      return scenario('share', null, { ...extra, ok: false, reason: 'Enter a share to try one.', months: [], total: null });
+    };
+    const seen = await routePages(page, owner, world);
+    await page.goto(`${BASE_URL}/expenses`);
+    await page.getByRole('button', { name: 'Adjust estimate' }).click();
+    await page.locator('#scenario-share').fill('75');
+    await page.locator('.scenario-lead').filter({ hasText: '75% of revenue' }).waitFor();
+    assert.deepEqual(seen.scenario, ['?basis=share', '?basis=share&share=0.75']);
+    assert.equal(await page.getByRole('button', { name: /Use the recorded/ }).count(), 0);
+    await page.close();
+  });
+
   await t.test('6. Packages that may run short are counted, flagged and listed on request', async () => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     await routePages(page, owner, scenarioWorld());
     await page.goto(`${BASE_URL}/packages`);
 
     const band = page.locator('.outlook');
-    const demandLine = band.locator('.outlook-line', { hasText: 'May run short' });
-    await demandLine.getByText('likely by December 2026').waitFor();
-    assert.match(await text(demandLine), /^May run short ?2 packages ?1 likely by December 2026, 1 more if it's busier than expected ?Show them$/);
-    assert.match(await text(band.locator('.outlook-note')), /Each package gets its usual share, going by its bookings over the last 12 months\./);
+    await band.locator('.outlook-line').getByText('December 2026').waitFor();
+    assert.equal(await band.locator('.outlook-month').count(), 3, 'The peak uses the months checked for each package');
+    assert.match(await text(band.locator('.outlook-note')), /share comes from the last 12 months of bookings/);
+    assert.equal(await band.getByRole('button').count(), 0, 'The shortage filter has only one home in the ledger');
+    assert.equal(await text(page.locator('.ledger-stat', { hasText: 'Open slots today' }).locator('.ledger-stat-figure')), '75');
 
     // The tile beside the open slots counts them, says how many are likely, and lists them on request.
     const tile = page.locator('.ledger-stat', { hasText: 'May run short' });
@@ -439,26 +459,22 @@ test('Planning with the forecast: the cost scenario and package demand', async (
 
     // Unfiltered, the list flags only the likely one; the "could" joins it once the list is filtered.
     const flags = await page.locator('.packages-table .demand-flag').allInnerTexts();
-    assert.deepEqual(flags.map((f) => f.trim()), ['Likely to run short']);
+    assert.deepEqual(flags.map((f) => f.trim()), ['Likely to run short by December 2026']);
 
-    await demandLine.getByRole('button', { name: 'Show them' }).click();
+    await tile.getByRole('button', { name: 'Show them' }).click();
     await page.waitForURL(/demand=short/);
     const names = await page.locator('.packages-table .row-open').allInnerTexts();
     assert.deepEqual(names, ['Alpha Escape', 'Beta Retreat']);
     const filteredFlags = await page.locator('.packages-table .demand-flag').allInnerTexts();
-    assert.deepEqual(filteredFlags.map((f) => f.trim()), ['Likely to run short', 'Could run short']);
+    assert.deepEqual(filteredFlags.map((f) => f.trim()), ['Likely to run short by December 2026', 'Could run short by December 2026']);
     assert.equal(await isActive(), true, 'The tile shows its filter is on');
     assert.ok(await tile.getByRole('button', { name: 'Show all' }).isVisible());
-    // The band's button now says the filter is on, and turns it off again.
-    const bandButton = demandLine.getByRole('button');
-    assert.equal(await text(bandButton), 'Show all');
-    assert.equal(await bandButton.getAttribute('aria-pressed'), 'true');
-    await bandButton.click();
+    await tile.getByRole('button', { name: 'Show all' }).click();
     await page.waitForURL((url) => !url.search.includes('demand=short'));
     assert.equal((await page.locator('.packages-table .row-open').allInnerTexts()).length, 4);
     assert.equal(await isActive(), false);
 
-    // The tile's own button does the same, and Clear filters undoes it.
+    // Clear filters also removes the shortage filter.
     await tile.getByRole('button', { name: 'Show them' }).click();
     await page.waitForURL(/demand=short/);
     assert.deepEqual(await page.locator('.packages-table .row-open').allInnerTexts(), ['Alpha Escape', 'Beta Retreat']);
@@ -477,8 +493,11 @@ test('Planning with the forecast: the cost scenario and package demand', async (
     await page.getByRole('button', { name: 'Beta Retreat' }).click();
     const panel = page.locator('.demand');
     await panel.waitFor();
-    assert.match(await text(panel), /About 4 passengers are expected from October 2026 to December 2026 \(4 to 5\), going by its 0\.9% share of the passengers booked from October 2025 to September 2026\./);
-    assert.equal(await text(panel.locator('.demand-verdict')), 'The high end is more than its 4 open slots: it could run short.');
+    assert.match(await text(panel), /Expected demand · October 2026 to December 2026 About 4 passengers · range 4 to 5/);
+    assert.match(await text(panel), /0\.9% of passengers booked from October 2025 to September 2026/);
+    assert.match(await text(panel), /Packages have no fixed departure dates/);
+    assert.equal(await page.locator('.detail-summary + .demand ~ .who-booked').count(), 1, 'Demand appears immediately after stock, before booking history');
+    assert.equal(await text(panel.locator('.demand-verdict')), 'Could run short. The high estimate exceeds the 4 open slots.');
     assert.equal(await panel.locator('.price-idea').count(), 0, 'No price is suggested when it could go either way');
     await page.close();
   });
@@ -491,7 +510,7 @@ test('Planning with the forecast: the cost scenario and package demand', async (
 
     const panel = page.locator('.demand');
     await panel.locator('.price-idea').waitFor();
-    assert.equal(await text(panel.locator('.demand-verdict')), 'That is more than its 20 open slots even at the low end: likely to run short.');
+    assert.equal(await text(panel.locator('.demand-verdict')), 'Likely to run short. Even the low estimate exceeds the 20 open slots.');
     assert.equal(await text(panel.locator('.price-line')), 'Price to consider: ₱10,500 +5% instead of ₱10,000.');
     assert.equal(seen.writes.length, 0);
 
@@ -563,7 +582,7 @@ test('Planning with the forecast: the cost scenario and package demand', async (
     assert.equal(await page.locator('.ledger-stat', { hasText: 'May run short' }).count(), 0, 'No forecast tile');
     assert.equal(await page.locator('.demand-flag').count(), 0);
     assert.equal(await page.locator('.outlook-line', { hasText: 'May run short' }).count(), 0, 'No demand line in the band');
-    assert.doesNotMatch(await text(page.locator('.outlook-note')), /usual share/, 'The share is not mentioned without the demand view');
+    assert.doesNotMatch(await text(page.locator('.outlook-note')), /share comes from/, 'The share is not mentioned without the demand view');
     await page.close();
   });
 
@@ -587,6 +606,49 @@ test('Planning with the forecast: the cost scenario and package demand', async (
     assert.equal(await page.locator('.record-list .demand-flag').count(), 1, 'Unfiltered, only the likely one is flagged');
     overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     assert.ok(overflow <= 0, `Packages scrolls sideways by ${overflow}px`);
+    await page.locator('.record-item').filter({ hasText: 'Alpha Escape' }).click();
+    await page.locator('.demand-verdict').waitFor();
+    assert.match(await text(page.locator('.detail-summary')), /Stock today Normal/);
+    assert.match(await text(page.locator('.demand')), /About 24 passengers · range 21 to 26/);
+    const demandBox = await page.locator('.demand-verdict').boundingBox();
+    assert.ok(demandBox.y + demandBox.height < 844, 'The shortage is visible without scrolling');
+    await page.close();
+  });
+
+  await t.test('Folding a month removes hidden expenses from Shift selection and select-all before payment', async () => {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+    await routePages(page, owner, scenarioWorld());
+    const rows = [
+      ...expenses,
+      { ...expenses[1], id: 'EXP-3', backendId: 3, date: '2026-09-05', amount: 24000 },
+    ];
+    const writes = [];
+    await page.route('**/api/expenses', (r) => json(r, rows));
+    await page.route('**/api/expenses/*', (r) => {
+      const body = r.request().postDataJSON();
+      writes.push([body.id, body.paymentStatus]);
+      const row = rows.find((e) => e.id === body.id);
+      Object.assign(row, body);
+      return json(r, row);
+    });
+    await page.goto(`${BASE_URL}/expenses`);
+    const october = page.locator('.month-bar-toggle', { hasText: 'October 2026' });
+    const first = page.getByRole('checkbox', { name: /EXP-2/ });
+    const last = page.getByRole('checkbox', { name: /EXP-3/ });
+    await first.check();
+    await last.click({ modifiers: ['Shift'] });
+    await page.getByRole('region', { name: '3 selected' }).waitFor();
+    await october.click();
+    await page.locator('.toast', { hasText: 'Removed 2 expenses from the selection' }).waitFor();
+    await page.getByRole('region', { name: '1 selected' }).waitFor();
+    await october.click();
+    assert.equal(await first.isChecked(), false);
+    assert.equal(await last.isChecked(), true);
+    await page.getByRole('checkbox', { name: 'Select all 3 expenses shown' }).check();
+    await october.click();
+    await page.getByRole('button', { name: 'Mark 1 as paid' }).click();
+    await page.getByRole('region', { name: '1 selected' }).waitFor({ state: 'detached' });
+    assert.deepEqual(writes, [['EXP-3', 'Paid']]);
     await page.close();
   });
 

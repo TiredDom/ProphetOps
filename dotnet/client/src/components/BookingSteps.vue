@@ -1,5 +1,6 @@
 <template>
-  <ol class="steps" aria-label="Booking progress">
+  <p v-if="compact && at >= 0" class="current-step" aria-current="step">Step {{ at + 1 }} of {{ BOOKING_STEPS.length }} · <strong>{{ status }}</strong></p>
+  <ol v-else class="steps" aria-label="Booking progress">
     <li
       v-for="(step, index) in BOOKING_STEPS"
       :key="step"
@@ -16,13 +17,24 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { BOOKING_STEPS } from '../bookingFlow';
+import { useMediaQuery } from '../composables/useMediaQuery';
 import UiIcon from './UiIcon.vue';
 
 const props = defineProps<{ status: string }>();
+const compact = useMediaQuery('(max-width: 359px)');
 const at = computed(() => BOOKING_STEPS.indexOf(props.status));
 </script>
 
 <style scoped>
+.current-step {
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+}
+
+.current-step strong {
+  color: var(--color-primary);
+}
+
 .steps {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
@@ -81,4 +93,5 @@ const at = computed(() => BOOKING_STEPS.indexOf(props.status));
   border-color: var(--color-primary);
   border-width: 6px;
 }
+
 </style>

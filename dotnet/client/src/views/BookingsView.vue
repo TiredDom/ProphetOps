@@ -5,8 +5,10 @@
         <p v-if="formError" class="drawer-form-error" role="alert">{{ formError }}</p>
         <p v-if="mergeNotice" class="drawer-form-merge" role="status">{{ mergeNotice }}</p>
         <p v-if="!editing && draftRestoredAt" class="drawer-form-merge" role="status">
-          Restored the booking you started {{ draftStartedLabel() }}; nothing was lost.
-          <button type="button" class="field-note-action" @click="startOver">Start over</button>
+          Restored the booking you started {{ draftStartedLabel() }}.
+          <button type="button" class="field-note-action" @click="startOver">
+            Start over<template v-if="linkedPackage"> with {{ linkedPackage.packageName }}</template>
+          </button>
         </p>
         <FormProblems :problems="attempted ? problems : []" @focus="focusField" />
 
@@ -43,74 +45,6 @@
         <div class="form-grid">
           <FormField v-if="editing" id="booking-code" label="Booking ID" wide v-slot="f">
             <input :id="f.id" :value="form.id" type="text" readonly />
-          </FormField>
-
-          <FormField
-            :id="fieldId('ds')"
-            label="Booking date"
-            :error="errors.ds"
-            :note="theirNote('ds') || dateNote"
-            :note-action="theirNote('ds') ? 'Use saved value' : undefined"
-            @note-action="useTheirs('ds')"
-            v-slot="f"
-          >
-            <input
-              :id="f.id"
-              v-model="form.ds"
-              type="date"
-              required
-              :aria-invalid="f.invalid ? 'true' : undefined"
-              :aria-describedby="f.describedBy"
-              @blur="touch('ds')"
-            />
-          </FormField>
-
-          <FormField
-            :id="fieldId('travelDate')"
-            label="Travel date"
-            optional
-            :error="errors.travelDate"
-            :note="theirNote('travelDate')"
-            :note-action="theirNote('travelDate') ? 'Use saved value' : undefined"
-            @note-action="useTheirs('travelDate')"
-            v-slot="f"
-          >
-            <input
-              :id="f.id"
-              v-model="form.travelDate"
-              type="date"
-              :min="form.ds || undefined"
-              :aria-invalid="f.invalid ? 'true' : undefined"
-              :aria-describedby="f.describedBy"
-              @blur="touch('travelDate')"
-            />
-          </FormField>
-
-          <FormField
-            :id="fieldId('y')"
-            label="Passengers"
-            :error="errors.y"
-            :hint="slotHint"
-            :note="theirNote('y')"
-            :note-action="theirNote('y') ? 'Use saved value' : undefined"
-            @note-action="useTheirs('y')"
-            v-slot="f"
-          >
-            <input
-              :id="f.id"
-              v-model.number="form.y"
-              type="number"
-              min="1"
-              :max="slotLimit ?? undefined"
-              step="1"
-              inputmode="numeric"
-              required
-              :disabled="priceLocked"
-              :aria-invalid="f.invalid ? 'true' : undefined"
-              :aria-describedby="f.describedBy"
-              @input="applyPackage"
-              @blur="touch('y')"
-            />
           </FormField>
 
           <FormField
@@ -218,8 +152,35 @@
           </template>
 
           <FormField
+            :id="fieldId('y')"
+            label="Passengers"
+            :error="errors.y"
+            :hint="slotHint"
+            :note="theirNote('y')"
+            :note-action="theirNote('y') ? 'Use saved value' : undefined"
+            @note-action="useTheirs('y')"
+            v-slot="f"
+          >
+            <input
+              :id="f.id"
+              v-model.number="form.y"
+              type="number"
+              min="1"
+              :max="slotLimit ?? undefined"
+              step="1"
+              inputmode="numeric"
+              required
+              :disabled="priceLocked"
+              :aria-invalid="f.invalid ? 'true' : undefined"
+              :aria-describedby="f.describedBy"
+              @input="applyPackage"
+              @blur="touch('y')"
+            />
+          </FormField>
+
+          <FormField
             :id="fieldId('grossRevenue')"
-            label="Price"
+            label="Total price"
             :error="errors.grossRevenue"
             :hint="priceHint"
             :note="theirNote('grossRevenue') || priceNote"
@@ -227,7 +188,14 @@
             @note-action="useTheirs('grossRevenue')"
             v-slot="f"
           >
+            <input
+              v-if="form.mode === 'package' && !selectedPackage"
+              :id="f.id"
+              disabled
+              placeholder="Choose a package first"
+            />
             <MoneyField
+              v-else
               :id="f.id"
               v-model="form.grossRevenue"
               :disabled="priceLocked"
@@ -238,15 +206,59 @@
           </FormField>
 
           <FormField
+            :id="fieldId('ds')"
+            label="Booking date"
+            :error="errors.ds"
+            :note="theirNote('ds') || dateNote"
+            :note-action="theirNote('ds') ? 'Use saved value' : undefined"
+            @note-action="useTheirs('ds')"
+            v-slot="f"
+          >
+            <input
+              :id="f.id"
+              v-model="form.ds"
+              type="date"
+              required
+              :aria-invalid="f.invalid ? 'true' : undefined"
+              :aria-describedby="f.describedBy"
+              @blur="touch('ds')"
+            />
+          </FormField>
+
+          <FormField
+            :id="fieldId('travelDate')"
+            label="Travel date"
+            :optional="!completing"
+            :hint="!form.travelDate ? 'Required to complete the booking.' : ''"
+            :error="errors.travelDate"
+            :note="theirNote('travelDate')"
+            :note-action="theirNote('travelDate') ? 'Use saved value' : undefined"
+            @note-action="useTheirs('travelDate')"
+            v-slot="f"
+          >
+            <input
+              :id="f.id"
+              v-model="form.travelDate"
+              type="date"
+              :required="completing"
+              :min="form.ds || undefined"
+              :aria-invalid="f.invalid ? 'true' : undefined"
+              :aria-describedby="f.describedBy"
+              @blur="touch('travelDate')"
+            />
+          </FormField>
+
+          <FormField
             :id="fieldId('paymentStatus')"
             label="Payment status"
             :error="errors.paymentStatus"
+            :hint="form.paymentStatus === 'Partially Paid' ? 'Only the status is saved. Check receipts for the amount paid.' : ''"
             :note="theirNote('paymentStatus')"
             :note-action="theirNote('paymentStatus') ? 'Use saved value' : undefined"
             @note-action="useTheirs('paymentStatus')"
             v-slot="f"
           >
-            <select :id="f.id" v-model="form.paymentStatus" :aria-describedby="f.describedBy">
+            <select :id="f.id" v-model="form.paymentStatus" :aria-invalid="f.invalid || undefined" :aria-describedby="f.describedBy">
               <option value="Paid">Paid</option>
               <option value="Partially Paid">Partially paid</option>
               <option value="Pending">Pending</option>
@@ -256,8 +268,7 @@
           <FormField
             v-if="editing"
             :id="fieldId('bookingStatus')"
-            label="Booking status"
-            wide
+            label="Booking step"
             :error="errors.bookingStatus"
             :note="theirNote('bookingStatus')"
             :note-action="theirNote('bookingStatus') ? 'Use saved value' : undefined"
@@ -268,6 +279,11 @@
               <option v-for="step in statusOptions" :key="step" :value="step">{{ step }}</option>
             </select>
           </FormField>
+
+          <p v-else class="initial-step">
+            <strong>Starts as Pending</strong>
+            {{ selectedPackage ? 'Saving puts the seats on hold.' : 'Mark as reserved after saving.' }}
+          </p>
 
           <FormField
             :id="fieldId('notes')"
@@ -406,6 +422,7 @@
         :action-error="detailActionError"
         @close="detailOpen = false"
         @edit="editFromDetail"
+        @add-travel-date="editFromDetail(true)"
         @mark-paid="quickUpdate('paid')"
         @advance="advanceFromDetail"
         @open="openByCode"
@@ -490,7 +507,7 @@
         <div class="ledger-summary">
           <div class="ledger-stats" aria-live="polite">
             <div class="ledger-stat">
-              <span class="ledger-stat-label">Revenue</span>
+              <span class="ledger-stat-label">Booked revenue</span>
               <strong class="ledger-stat-figure">{{ peso(activeRevenue) }}</strong>
               <span class="ledger-stat-note ledger-stat-parts">
                 <span>{{ countLabel(active.length) }}</span><span class="ledger-stat-sep">·</span><span>{{ paxLabel(activePassengers) }}</span>
@@ -503,15 +520,13 @@
               </span>
             </div>
             <div class="ledger-stat" :class="{ 'is-active': unpaidOnly }">
-              <span class="ledger-stat-label">Unpaid bookings</span>
-              <strong class="ledger-stat-figure" :title="UNPAID_MEANING">{{ peso(unpaidValue) }}</strong>
-              <span class="ledger-stat-note">
-                <span v-if="unpaidInView.length" class="record-badge status-pending">
-                  {{ count(unpaidInView.length) }} unpaid
-                </span>
-                <span v-else-if="active.length" class="record-badge status-paid">All paid</span>
-                <template v-else>Nothing unpaid</template>
+              <span class="ledger-stat-label">Payment follow-up</span>
+              <strong class="ledger-stat-figure">{{ countLabel(unpaidInView.length) }}</strong>
+              <span v-if="unpaidInView.length" class="ledger-stat-note payment-note">
+                <span>{{ peso(unpaidValue) }} in booked value</span>
+                <span>Partial amounts aren’t tracked.</span>
               </span>
+              <span v-else class="ledger-stat-note">{{ active.length ? 'All paid' : 'No bookings to check' }}</span>
               <span class="ledger-stat-action">
                 <button v-if="unpaidOnly" class="ledger-chip" type="button" @click="filters.payment = ''">
                   <UiIcon name="close" />Show all
@@ -557,8 +572,7 @@
           </div>
         </div>
 
-        <!-- 3. The bookings, a month at a time. Months start folded to one line each: the month, how many
-             bookings, its passengers and revenue, and any still unpaid. -->
+        <!-- 3. Recent bookings first, with a summary of each other month. -->
         <template v-if="matching.length">
           <div v-if="stacked" class="ledger-months">
             <section
@@ -600,12 +614,15 @@
                     </span>
                     <span class="record-item-top">
                       <span class="record-item-title">{{ b.client }}</span>
-                      <span class="record-item-figure">{{ peso(b.grossRevenue) }}</span>
+                      <span class="record-item-figure"><span class="visually-hidden">Booked value </span>{{ peso(b.grossRevenue) }}</span>
+                    </span>
+                    <span class="booking-states">
+                      <span class="record-badge" :class="badge(bookingLabel(b))">Booking {{ bookingLabel(b).toLowerCase() }}</span>
+                      <span class="record-badge" :class="badge(b.paymentStatus)">Payment {{ stateLabel(b.paymentStatus).toLowerCase() }}</span>
                     </span>
                     <span class="record-item-sub">{{ tripLabel(b) }}</span>
                     <span class="record-item-meta">
-                      <span>{{ dateLabel(b.ds) }} · {{ b.id }} · {{ b.y }} pax<template v-if="b.voided"> · Voided</template><template v-else-if="b.closed"> · {{ b.bookingStatus }}</template></span>
-                      <span class="record-badge" :class="badge(b.paymentStatus)">{{ stateLabel(b.paymentStatus) }}</span>
+                      <span>Booked {{ dateLabel(b.ds) }} · {{ b.id }} · {{ b.y }} pax</span>
                     </span>
                   </button>
                 </li>
@@ -637,13 +654,13 @@
                       @change="toggleAllShown"
                     />
                   </th>
-                  <SortHeader label="Date" field="date" :sort="filters.sort" @sort="sortBy" />
+                  <SortHeader label="Date" full-label="Booking date" field="date" :sort="filters.sort" @sort="sortBy" />
                   <SortHeader label="Client" field="client" :sort="filters.sort" @sort="sortBy" />
                   <th scope="col">Trip</th>
                   <SortHeader label="Pax" full-label="Passengers" field="pax" align="right" :sort="filters.sort" @sort="sortBy" />
                   <SortHeader label="Revenue" field="revenue" align="right" :sort="filters.sort" @sort="sortBy" />
                   <th scope="col">Payment</th>
-                  <th scope="col">Status</th>
+                  <th scope="col">Booking step</th>
                 </tr>
               </thead>
               <tbody
@@ -698,7 +715,12 @@
                       {{ formatDay(b.ds) }}<span v-if="!byDate" class="row-subtext">{{ b.ds.slice(0, 4) }}</span>
                     </td>
                     <td>
-                      <button class="row-open" type="button" @click.stop="openDetail(b)">{{ b.client }}</button>
+                      <button
+                        class="row-open"
+                        type="button"
+                        :aria-label="`${b.client}, ${b.id}, booking ${bookingLabel(b).toLowerCase()}, payment ${stateLabel(b.paymentStatus).toLowerCase()}`"
+                        @click.stop="openDetail(b)"
+                      >{{ b.client }}</button>
                       <span class="row-subtext">
                         <span class="row-id">{{ b.id }}</span><span v-if="b.voided" class="voided-tag" :title="b.voidReason ?? ''">Voided</span>
                       </span>
@@ -712,7 +734,7 @@
                     <td class="num">{{ b.y }}</td>
                     <td class="num"><strong>{{ peso(b.grossRevenue) }}</strong></td>
                     <td><span class="record-badge" :class="badge(b.paymentStatus)">{{ stateLabel(b.paymentStatus) }}</span></td>
-                    <td><span class="record-badge" :class="badge(b.bookingStatus)">{{ stateLabel(b.bookingStatus) }}</span></td>
+                    <td><span class="record-badge" :class="badge(bookingLabel(b))">{{ bookingLabel(b) }}</span></td>
                   </tr>
                 </template>
               </tbody>
@@ -738,7 +760,7 @@
             @all="showAll"
           />
 
-          <SelectionBar :count="selected.size" :detail="selectionDetail" @clear="clearSelection">
+          <SelectionBar :count="selectedBookings.length" :detail="selectionDetail" @clear="clearSelection">
             <button
               class="primary-button compact-button"
               type="button"
@@ -787,7 +809,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from 'vue';
+import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import AppShell from '../components/AppShell.vue';
 import type { ActionMenuItem } from '../components/ActionMenu.vue';
@@ -943,9 +965,6 @@ const menuItems = computed<ActionMenuItem[]>(() => {
 
 // ----- Filters, kept in the address -----
 
-// Said when the unpaid figure is pointed at: what it is, and what it is not.
-const UNPAID_MEANING = 'The booked value of the bookings not yet fully paid. Part-payments are not recorded, so it is not the balance owed.';
-
 const sortOptions = [
   { key: 'date-desc', label: 'Newest first' },
   { key: 'date-asc', label: 'Oldest first' },
@@ -1098,8 +1117,7 @@ function totalsOf(items: Booking[]): MonthTotals {
   };
 }
 
-// In date order every month is listed, since months start folded to one line each;
-// sorted any other way, the list is one run of bookings shown fifty at a time.
+// Date order groups the bookings by month. Other sorts page through the list fifty at a time.
 const sections = computed(() =>
   byDate.value
     ? monthSections(sorted.value, sorted.value, (b) => b.ds, totalsOf)
@@ -1117,8 +1135,7 @@ const listedSections = computed(() => (byDate.value ? sections.value.slice(0, mo
 const monthChoices = reactive(new Map<string, boolean>());
 const allMonths = computed(() => (byDate.value ? monthKeys(sorted.value, (b) => b.ds) : []));
 
-// Months start folded, as a list of one line each. A short list, a search or a single month opens,
-// since folding would only hide the few bookings being looked for.
+// A short result opens in full. Longer lists show the first month in the chosen order.
 const autoOpen = computed(
   () =>
     allMonths.value.length <= 1 ||
@@ -1127,7 +1144,7 @@ const autoOpen = computed(
 );
 
 function isOpen(key: string): boolean {
-  return monthChoices.get(key) ?? autoOpen.value;
+  return monthChoices.get(key) ?? (autoOpen.value || key === allMonths.value[0]);
 }
 
 /** Whether a section's bookings are on show; a list not in date order has no months to fold. */
@@ -1241,6 +1258,10 @@ function badge(value: string): string {
   return 'status-' + value.toLowerCase().replace(/[^a-z0-9]+/g, '-');
 }
 
+function bookingLabel(b: Booking): string {
+  return b.voided ? 'Voided' : stateLabel(b.bookingStatus);
+}
+
 function isTailored(b: Booking): boolean {
   return b.packageId == null;
 }
@@ -1257,13 +1278,14 @@ const shownRows = computed(() => listedSections.value.flatMap((section) => (mont
 const selectableShown = computed(() => shownRows.value.filter(isCounted));
 const allShownSelected = computed(() => selectableShown.value.length > 0 && selectableShown.value.every((b) => selected.has(b.id)));
 const someShownSelected = computed(() => selectableShown.value.some((b) => selected.has(b.id)));
-const selectedBookings = computed(() => bookings.value.filter((b) => selected.has(b.id) && isCounted(b)));
+const selectedBookings = computed(() => selectableShown.value.filter((b) => selected.has(b.id)));
 const selectedUnpaid = computed(() => selectedBookings.value.filter((b) => b.paymentStatus !== 'Paid'));
 // Only a reserved booking can be confirmed: each one moves a single step at a time.
 const selectedReserved = computed(() => selectedBookings.value.filter((b) => b.bookingStatus === 'Reserved'));
 const selectionDetail = computed(() => {
   const value = selectedBookings.value.reduce((sum, b) => sum + b.grossRevenue, 0);
-  return `${peso(value)} booked`;
+  const single = selectedBookings.value.length === 1 ? `${selectedBookings.value[0].id} · ` : '';
+  return `${single}${peso(value)} booked`;
 });
 
 function toggle(b: Booking) {
@@ -1292,6 +1314,7 @@ function onCheck(b: Booking, event: MouseEvent) {
 }
 
 function toggleAllShown() {
+  lastChecked = null;
   if (allShownSelected.value) for (const b of selectableShown.value) selected.delete(b.id);
   else for (const b of selectableShown.value) selected.add(b.id);
 }
@@ -1306,10 +1329,15 @@ function toggleSelecting() {
   if (!selecting.value) clearSelection();
 }
 
-// A filter that hides a booking also lets go of it, so nothing unseen is changed.
-watch(matching, (list) => {
+// Folding, filtering and paging must also drop the Shift-click anchor if its row disappears.
+watch(selectableShown, (list) => {
+  if (!selected.size && !lastChecked) return;
   const still = new Set(list.map((b) => b.id));
-  for (const id of [...selected]) if (!still.has(id)) selected.delete(id);
+  if (lastChecked && !still.has(lastChecked)) lastChecked = null;
+  const before = selected.size;
+  for (const id of selected) if (!still.has(id)) selected.delete(id);
+  const removed = before - selected.size;
+  if (removed && !bulkBusy.value) toast.info(`Removed ${countLabel(removed)} from the selection. Only visible bookings stay selected.`);
 });
 
 async function bulkUpdate(action: 'paid' | 'confirm') {
@@ -1351,21 +1379,29 @@ function openByCode(code: string) {
   if (found) openDetail(found);
 }
 
+function rememberBooking(b: Booking) {
+  rememberRecent({ kind: 'booking', code: b.id, label: b.client, detail: `${b.id} · ${b.package} · ${peso(b.grossRevenue)}` });
+}
+
 function openDetail(b: Booking) {
   detailCode.value = b.id;
   detailVoidError.value = '';
   detailCloseError.value = '';
   detailActionError.value = '';
   detailOpen.value = true;
-  rememberRecent({ kind: 'booking', code: b.id, label: b.client, detail: `${b.id} · ${b.package} · ${peso(b.grossRevenue)}` });
+  rememberBooking(b);
 }
 
-function editFromDetail() {
+async function editFromDetail(addTravelDate = false) {
   const b = detailBooking.value;
   if (!b) return;
   detailOpen.value = false;
   openEdit(b);
   returnToDetail.value = true;
+  if (addTravelDate) {
+    await nextTick();
+    await focusField('travelDate');
+  }
 }
 
 function bookingInput(b: Booking, revision: number): BookingInput {
@@ -1427,6 +1463,18 @@ function advanceFromDetail() {
   if (step) void quickUpdate(step.action, step.done);
 }
 
+function savedMessage(b: Booking, done: string): string {
+  const result = `Booking ${b.id} ${done} for ${b.client}.`;
+  if (!isCounted(b)) return result;
+  switch (completeBlock(b, businessToday.value)) {
+    case 'no-date': return `${result} Add the travel date before completing.`;
+    case 'not-yet': return `${result} Travel is on ${formatDate(b.travelDate!)}.`;
+    case 'unpaid': return `${result} Check payment before completing.`;
+  }
+  const next = nextStep(b);
+  return next ? `${result} Next, ${next.label.toLowerCase()}.` : result;
+}
+
 async function quickUpdate(action: BookingAction, done = 'marked as paid') {
   const b = detailBooking.value;
   if (!b || detailBusy.value) return;
@@ -1438,7 +1486,7 @@ async function quickUpdate(action: BookingAction, done = 'marked as paid') {
     await load(false);
     historyVersion.value += 1;
     const back = `Booking ${b.id} is ${stateLabel(action === 'paid' ? before.paymentStatus : before.bookingStatus).toLowerCase()} again`;
-    toast.success(`Booking ${b.id} ${done}`, canUndoStep(action)
+    toast.success(savedMessage(result.bookings[0], done), canUndoStep(action)
       ? { action: undoAction(() => runUndo(`Booking ${b.id}`, () => restoreStates([before], result.bookings), back)) }
       : undefined);
   } catch (e) {
@@ -1491,7 +1539,7 @@ function rebookFromDetail(plan: { reason: string; travelDate: string; packageId:
     const { closed, created } = await api.rebookBooking(b.id, { ...plan, newId, revision: b.revision });
     await refreshAfterChange();
     openByCode(created.id);
-    toast.success(`Booking ${b.id} rebooked as ${created.id}`, canManageRecords.value
+    toast.success(savedMessage(created, `rebooked from ${b.id}`), canManageRecords.value
       ? {
           action: undoAction(() => runUndo('One of these bookings', async () => {
             await api.voidBooking(created.id, 'Rebooking undone straight after it was made', created.revision);
@@ -1570,16 +1618,16 @@ async function restoreFromDetail() {
 // ----- The booking form -----
 
 const FIELD_LABELS = {
-  ds: 'Booking date',
-  travelDate: 'Travel date',
-  y: 'Passengers',
   client: 'Client or agency partner',
   packageId: 'Package',
   package: 'Trip or quotation name',
   destination: 'Destination',
-  grossRevenue: 'Price',
+  y: 'Passengers',
+  grossRevenue: 'Total price',
+  ds: 'Booking date',
+  travelDate: 'Travel date',
   paymentStatus: 'Payment status',
-  bookingStatus: 'Booking status',
+  bookingStatus: 'Booking step',
   notes: 'Notes',
 } as const;
 type BookingField = keyof typeof FIELD_LABELS;
@@ -1601,6 +1649,7 @@ const baseForm = ref<BookingForm | null>(null);
 const theirValues = ref<Partial<Record<BookingField, unknown>>>({});
 const mergeNotice = ref('');
 const openedSnapshot = ref('');
+const completing = computed(() => editing.value && form.bookingStatus === 'Completed' && original.value?.bookingStatus !== 'Completed');
 
 const {
   errors,
@@ -1615,7 +1664,13 @@ const {
   focusField,
 } = useFieldErrors<BookingField>('booking', FIELD_LABELS, {
   ds: () => (form.ds ? '' : 'Choose the date the booking was made.'),
-  travelDate: () => (form.travelDate && form.travelDate < form.ds ? 'The travel date is before the booking date.' : ''),
+  travelDate: () => {
+    if (form.travelDate && form.travelDate < form.ds) return 'Choose a travel date on or after the booking date.';
+    if (completing.value && !form.travelDate) return 'Add the travel date before completing this booking.';
+    if (completing.value && form.travelDate && form.travelDate > businessToday.value) return 'Wait until the travel date to complete this booking.';
+    return '';
+  },
+  paymentStatus: () => completing.value && form.paymentStatus !== 'Paid' ? 'Complete this booking once it is fully paid.' : '',
   y: () => {
     const y = form.y as unknown;
     if (typeof y !== 'number' || !Number.isInteger(y) || y < 1) return 'Enter the number of passengers, at least 1.';
@@ -1628,7 +1683,7 @@ const {
     return '';
   },
   client: () => (form.client.trim() ? '' : 'Enter the client or agency partner.'),
-  packageId: () => (form.mode === 'package' && !form.packageId ? 'Choose a package, or switch to a tailored trip.' : ''),
+  packageId: () => (form.mode === 'package' && !selectedPackage.value ? 'Choose a package, or switch to a tailored trip.' : ''),
   package: () => (form.mode === 'custom' && !form.package.trim() ? 'Name the trip or quotation.' : ''),
   destination: () => (form.mode === 'custom' && !form.destination.trim() ? 'Enter the destination.' : ''),
   grossRevenue: () =>
@@ -1696,7 +1751,9 @@ const slotHint = computed(() => {
 
 const packageHint = computed(() => {
   const p = selectedPackage.value;
-  if (!p) return '';
+  if (!p) return packages.value.some((choice) => choice.availableSlots > 0)
+    ? 'Choose a package to see open seats and fill in the price.'
+    : 'No packages have open seats. You can still record a tailored trip.';
   return [p.destination, p.duration, `${peso(p.basePrice)} per passenger`].filter(Boolean).join(' · ');
 });
 
@@ -1706,7 +1763,7 @@ const priceHint = computed(() => {
   const passengers = typeof form.y === 'number' && form.y > 0 ? form.y : 0;
   const listed = passengers * p.basePrice;
   if (form.grossRevenue === listed) {
-    return `${count(passengers)} × ${peso(p.basePrice)}, the package price. Change it for a discount or extras.`;
+    return `${count(passengers)} × ${peso(p.basePrice)}. Adjust for discounts or extras.`;
   }
   return `The package price would be ${peso(listed)}.`;
 });
@@ -1820,11 +1877,6 @@ function bookingToForm(b: Booking): BookingForm {
   };
 }
 
-/** The first package with a seat free, so a new booking does not start on a full one. */
-function firstOpenPackage(): PackageOption | undefined {
-  return packages.value.find((p) => p.availableSlots > 0) ?? packages.value[0];
-}
-
 function applyPackage() {
   if (form.mode !== 'package') return;
   const preset = packages.value.find((p) => p.id === form.packageId);
@@ -1852,8 +1904,6 @@ function setMode(next: BookingMode) {
   } else {
     form.entryType = 'Package preset';
     form.source = 'Package preset';
-    if (!form.packageId) form.packageId = firstOpenPackage()?.id ?? null;
-    applyPackage();
   }
 }
 
@@ -1868,12 +1918,18 @@ function clearFormState() {
   resetFieldErrors();
 }
 
+// A restored draft takes priority. Starting over can still use the package in the original link.
+const linkedPackage = ref<PackageOption | null>(null);
+
 function openForm() {
   if (!businessToday.value) {
     formError.value = businessDateError;
     toast.error(businessDateError);
     return;
   }
+  linkedPackage.value = route.query.new === '1'
+    ? packages.value.find((p) => p.id === route.query.package) ?? null
+    : null;
   resetNewForm();
   editing.value = false;
   originalCode.value = '';
@@ -1886,14 +1942,17 @@ function openForm() {
   openedSnapshot.value = snapshotForm();
   // An unfinished booking from earlier comes back, under a new ID in case its ID was taken since.
   const kept = restoreDraft();
-  if (kept) Object.assign(form, kept, { id: form.id, revision: null });
+  if (kept) {
+    Object.assign(form, kept, { id: form.id, revision: null, bookingStatus: 'Pending' });
+    if (form.packageId && !selectedPackage.value) form.packageId = null;
+  }
   showForm.value = true;
 }
 
 function resetNewForm() {
   Object.assign(form, blank());
   form.id = nextCode('BKG', bookings.value.map((b) => b.id), 2401);
-  form.packageId = firstOpenPackage()?.id ?? null;
+  form.packageId = linkedPackage.value?.id ?? null;
   applyPackage();
 }
 
@@ -2115,6 +2174,15 @@ function sameBooking(saved: Booking, submitted: BookingInput): boolean {
     && (saved.travelDate ?? '') === (submitted.travelDate ?? '');
 }
 
+function announceCreated(saved: Booking) {
+  discardDraft();
+  rememberBooking(saved);
+  if (byDate.value) monthChoices.set(monthKey(saved.ds), true);
+  toast.success(savedMessage(saved, 'added'), {
+    action: { label: 'Open', run: () => openDetail(saved) },
+  });
+}
+
 function applyCreatedBookingRecovery(payload: BookingInput): boolean {
   const saved = bookings.value.find((b) => b.id === payload.id);
   if (!saved) return false;
@@ -2123,7 +2191,7 @@ function applyCreatedBookingRecovery(payload: BookingInput): boolean {
   serverUnusual.value = '';
   if (sameBooking(saved, payload)) {
     showForm.value = false;
-    toast.success('Booking ' + saved.id + ' added');
+    announceCreated(saved);
     return true;
   }
 
@@ -2251,14 +2319,11 @@ async function save() {
     serverUnusual.value = '';
     historyVersion.value += 1;
     if (before) {
-      toast.success('Booking ' + saved.id + ' saved', before.bookingStatus === saved.bookingStatus || canManageRecords.value ? {
+      toast.success(savedMessage(saved, 'saved'), before.bookingStatus === saved.bookingStatus || canManageRecords.value ? {
         action: undoAction(() => runUndo(`Booking ${saved.id}`, () => api.updateBooking(saved.id, bookingInput(before, saved.revision)), `Booking ${saved.id} is back as it was`)),
       } : undefined);
     } else {
-      discardDraft();
-      toast.success('Booking ' + saved.id + ' added', {
-        action: { label: 'Open', run: () => openDetail(saved) },
-      });
+      announceCreated(saved);
     }
     // An edit goes back to the booking it came from, now showing the change.
     if (editing.value) detailCode.value = payload.id;
@@ -2324,12 +2389,6 @@ onMounted(async () => {
   // "Record a booking" arrives with ?new=1, and a package's "Book this package" adds ?package=.
   if (route.query.new === '1') {
     openForm();
-    const chosen = typeof route.query.package === 'string' ? route.query.package : '';
-    if (chosen && packages.value.some((p) => p.id === chosen)) {
-      form.packageId = chosen;
-      applyPackage();
-      openedSnapshot.value = snapshotForm();
-    }
     void router.replace({ query: { ...route.query, new: undefined, package: undefined } });
   }
 });
@@ -2340,6 +2399,56 @@ watch(() => route.query.open, (value) => {
 </script>
 
 <style scoped>
+.initial-step {
+  align-self: start;
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}
+
+.initial-step strong {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--color-text-primary);
+}
+
+.payment-note {
+  flex-wrap: wrap;
+  gap: 0 0.6em;
+  line-height: 1.4;
+}
+
+.booking-states {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 14px;
+  margin-block: 2px;
+}
+
+.booking-states .record-badge:first-child {
+  color: var(--color-text-primary);
+  font-weight: 600;
+}
+
+.month-bar .month-bar-name {
+  white-space: normal;
+}
+
+@container ledger-summary (max-width: 359px) {
+  .ledger-stat-action .ledger-chip .ui-icon {
+    display: none;
+  }
+
+  .ledger-stat {
+    padding-inline: 10px;
+  }
+
+  .ledger-stat-parts {
+    flex-flow: row wrap;
+    gap: 0 8px;
+  }
+}
+
 .booking-mode {
   border: none;
   padding: 0;

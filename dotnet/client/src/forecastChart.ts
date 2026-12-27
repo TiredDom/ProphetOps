@@ -680,7 +680,7 @@ export function buildOverviewChartModel(params: BuildOverviewChartParams): Overv
   const span = Math.max(niceMax - niceMin, 1);
 
   const plotTop = 28;
-  const plotHeight = isNarrow ? 230 : 270;
+  const plotHeight = isNarrow ? 184 : 220;
   const plotBottom = plotTop + plotHeight;
   const plotLeft = isNarrow ? 56 : 72;
   const plotRight = width - (isNarrow ? 16 : 28);

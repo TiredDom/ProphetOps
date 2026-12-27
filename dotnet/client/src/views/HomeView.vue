@@ -23,42 +23,29 @@
       </section>
 
       <template v-else-if="data">
-        <!-- 1. The forecast and the actions it suggests -->
+        <AttentionLinks v-if="!forecast?.ok" :unpaid="data.pendingPayments.count" :low="data.lowStockPackages.length" />
         <ForecastOverviewCard
           v-if="forecast?.ok"
-          :key="measure"
           :data="forecast"
-          :measure="measure"
           :show-recommendations="true"
-          :title="forecastTitle(measure)"
+          title="Revenue forecast"
+          :period="forecastMonths"
           :subtitle="forecastBasis"
           :decision-link="decisionLink"
         >
-          <template #controls>
-            <div class="measure-switch" role="group" aria-label="What to forecast">
-              <button
-                v-for="option in measures"
-                :key="option.key"
-                type="button"
-                class="measure-option"
-                :aria-pressed="measure === option.key"
-                @click="chooseMeasure(option.key)"
-              >
-                {{ option.label }}
-              </button>
-            </div>
+          <template v-if="data.pendingPayments.count || data.lowStockPackages.length" #attention>
+            <AttentionLinks :unpaid="data.pendingPayments.count" :low="data.lowStockPackages.length" />
           </template>
-          <template #lead>
-            <p class="forecast-headline"><template v-for="(part, index) in headline" :key="index"><strong v-if="part.strong">{{ part.text }}</strong><template v-else>{{ part.text }}</template></template></p>
-            <p class="forecast-subline">
-              <template v-if="measure === 'revenue'">
-                About <strong>{{ formatConcisePeso(sixMonthTotal) }}</strong> in booking revenue across {{ forecastMonths }}.
-              </template>
-              <template v-else>
-                About <strong>{{ withUnit(sixMonthTotal, measure) }}</strong> across {{ forecastMonths }}, counted by
-                booking date.
-              </template>
-            </p>
+          <template #lead="{ step }">
+            <ForecastFigures :data="forecast" :selected-step="step" />
+          </template>
+          <template #accuracy>
+            <ForecastAccuracy summary measure="revenue" @show-test="openDetails(true)" />
+          </template>
+          <template v-if="primaryLink" #comparison>
+            <RouterLink class="brief-action" :to="primaryLink.to">
+              {{ primaryLink.label }} <UiIcon name="arrow-right" />
+            </RouterLink>
           </template>
           <template v-if="gap" #notice>
             <div class="forecast-gap" role="note">
@@ -88,10 +75,7 @@
               {{ monthsNeeded }} more {{ monthsNeeded === 1 ? 'month is' : 'months are' }} needed before the forecast can start.
             </template>
           </p>
-          <p class="unavailable-note">The forecast covers booking revenue in pesos, not passenger numbers, profit or cash received.</p>
-          <button v-if="measure !== 'revenue'" type="button" class="secondary-button" @click="chooseMeasure('revenue')">
-            Show the revenue forecast
-          </button>
+          <p class="unavailable-note">The forecast uses booked revenue. It excludes costs and doesn’t track cash received.</p>
           <RouterLink to="/bookings" class="text-link">View booking records <UiIcon name="arrow-right" /></RouterLink>
         </section>
 
@@ -121,12 +105,11 @@
           <summary class="details-summary">
             <span class="details-summary-text">
               <span class="panel-heading">Monthly figures and model details</span>
-              <span class="details-summary-meta">{{ detailsRange }}</span>
+              <span class="details-summary-meta">{{ forecastMonths }}</span>
             </span>
             <span class="details-preview">
               <span v-if="peak" class="details-chip">
-                <span class="details-chip-label">Highest</span> {{ peak.month }} ·
-                {{ measure === 'revenue' ? pesoCompact(peak.value) : withUnit(peak.value, measure) }}
+                <span class="details-chip-label">Highest</span> {{ peak.monthLabel }} · {{ formatConcisePeso(peak.value) }}
               </span>
             </span>
             <UiIcon name="chevron-down" class="details-chevron" />
@@ -156,29 +139,27 @@
 import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import AppShell from '../components/AppShell.vue';
+import ForecastFigures from '../components/home/ForecastFigures.vue';
 import ForecastDetails from '../components/ForecastDetails.vue';
 import ForecastOverviewCard from '../components/ForecastOverviewCard.vue';
+import ForecastAccuracy from '../components/forecast/ForecastAccuracy.vue';
 import Skeleton from '../components/Skeleton.vue';
 import UiIcon from '../components/UiIcon.vue';
 import ActivityFeed from '../components/home/ActivityFeed.vue';
 import AttentionInbox from '../components/home/AttentionInbox.vue';
+import AttentionLinks from '../components/home/AttentionLinks.vue';
 import MonthScoreboard from '../components/home/MonthScoreboard.vue';
 import { api, describeError, type DashboardData } from '../api';
-import { pesoCompact } from '../format';
 import { formatConcisePeso, type DecisionRecommendation } from '../forecastChart';
 import {
   describeMonths,
-  forecastHeadline,
   forecastSpan,
-  forecastTotal,
   monthKeyOfLabel,
+  peakStep,
   sameMonthLastYear,
   unrecordedMonths,
 } from '../forecastFacts';
 import { useForecast } from '../composables/useForecast';
-import { useQueryState } from '../composables/useQueryState';
-import type { ForecastData, ForecastMeasure } from '../api';
-import { forecastTitle, isMeasure, measureOf, measures, withUnit } from '../forecastUnits';
 
 const DETAILS_HASH = '#forecast-details';
 
@@ -187,17 +168,9 @@ const router = useRouter();
 
 const data = ref<DashboardData | null>(null);
 
-// Revenue is the study's main forecast; bookings and passengers use the same method on counts.
-const view = useQueryState({ measure: 'revenue' }, { measure: isMeasure });
-const measure = computed<ForecastMeasure>(() => measureOf(view.measure));
-const stores = {
-  revenue: useForecast('revenue'),
-  bookings: useForecast('bookings'),
-  passengers: useForecast('passengers'),
-};
-const forecastStore = computed(() => stores[measure.value]);
-const forecast = computed(() => forecastStore.value.state.data);
-const forecastLoading = computed(() => forecastStore.value.state.loading && !forecast.value);
+const forecastStore = useForecast('revenue');
+const forecast = computed(() => forecastStore.state.data);
+const forecastLoading = computed(() => forecastStore.state.loading && !forecast.value);
 const loading = ref(true);
 const error = ref('');
 const forecastError = ref('');
@@ -209,85 +182,61 @@ const monthsNeeded = computed(() => {
   return source ? Math.max(0, source.minimumMonths - source.recordedMonths) : 0;
 });
 
-const detailsRange = computed(() => {
-  const steps = forecast.value?.steps ?? [];
-  return steps.length ? `${steps[0].monthLabel} – ${steps[steps.length - 1].monthLabel}` : '';
-});
-
 // Home reads the business date off the month-so-far figures, which end today.
 const today = computed(() => data.value?.thisMonth?.current.to ?? '');
 
-const sixMonthTotal = computed(() => forecastTotal(forecast.value));
 const forecastMonths = computed(() => forecastSpan(forecast.value));
-
-const headline = computed(() => forecastHeadline(forecast.value));
-
+const peak = computed(() => peakStep(forecast.value));
 const gap = computed(() => unrecordedMonths(forecast.value, today.value));
 
 const forecastBasis = computed(() => {
   const source = forecast.value?.dataSource;
   if (!source) return '';
-  // Plain words first; the method's name closes the line for anyone who wants to look it up.
-  if (source.usingSample) return 'Next 6 months · sample figures, not recorded bookings · Holt-Winters';
+  if (source.usingSample) return 'Holt-Winters · Sample figures only';
   const until = source.lastRecordedMonth ? ` to ${source.lastRecordedMonth}` : '';
-  return `Next 6 months · based on ${source.liveMonthsAvailable} months of bookings${until} · Holt-Winters`;
+  return `Holt-Winters · ${source.liveMonthsAvailable} months of bookings${until}`;
 });
 
-/**
- * Each decision opens the records for the same month last year, the season the forecast leans on:
- * spending for revenue, bookings for the counts. A demand peak opens the packages low on slots.
- */
+// The same calendar month one year earlier provides the seasonal comparison.
+function comparisonLink(key: string) {
+  const last = sameMonthLastYear(key);
+  const query = { period: 'custom', from: last.from, to: last.to };
+  return { to: { path: '/expenses', query }, label: `Compare with ${last.label} spending` };
+}
+
+const peakKey = computed(() => monthKeyOfLabel(peak.value?.monthLabel));
+const primaryLink = computed(() => peakKey.value ? comparisonLink(peakKey.value) : null);
+
 function decisionLink(rec: DecisionRecommendation) {
   const steps = forecast.value?.steps ?? [];
   const stepNumber = rec.stepNumbers[rec.stepNumbers.length - 1];
   const step = steps.find((s) => s.step === stepNumber);
   const key = step ? monthKeyOfLabel(step.monthLabel) : null;
-  const counting = measure.value !== 'revenue';
-  if (counting && rec.id === 'peak') {
-    return { to: { path: '/packages', query: { stock: 'low' } }, label: 'See packages low on slots' };
-  }
-  if (!key) return counting ? { to: '/bookings', label: 'Review bookings' } : { to: '/expenses', label: 'Review spending' };
-  const last = sameMonthLastYear(key);
-  const query = { period: 'custom', from: last.from, to: last.to };
-  return counting
-    ? { to: { path: '/bookings', query }, label: `See bookings in ${last.label}` }
-    : { to: { path: '/expenses', query }, label: `See spending in ${last.label}` };
+  if (!key) return { to: '/expenses', label: 'Review spending' };
+  return key === peakKey.value ? null : comparisonLink(key);
 }
-
-async function chooseMeasure(next: ForecastMeasure) {
-  view.measure = next;
-  forecastError.value = '';
-  const result = await stores[next].load();
-  if (!result) forecastError.value = stores[next].state.error || 'The forecast could not be loaded.';
-}
-
-const peak = computed(() => {
-  const steps = forecast.value?.steps ?? [];
-  if (steps.length === 0) return null;
-  const top = steps.reduce((best, step) => (step.value > best.value ? step : best), steps[0]);
-  return { month: top.monthLabel.split(' ')[0], value: top.value };
-});
 
 function onDetailsToggle(event: Event) {
   detailsOpen.value = (event.target as HTMLDetailsElement).open;
 }
 
-async function openDetails() {
+async function openDetails(showTest = false) {
   detailsOpen.value = true;
   await nextTick();
   const el = detailsEl.value;
   if (!el) return;
   const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  el.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
-  el.querySelector<HTMLElement>('summary')?.focus({ preventScroll: true });
-  if (route.hash !== DETAILS_HASH) await router.replace({ hash: DETAILS_HASH });
+  const target = el.querySelector<HTMLElement>(showTest ? '#accuracy-title' : 'summary');
+  target?.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+  target?.focus({ preventScroll: true });
+  if (route.hash !== DETAILS_HASH) await router.replace({ query: route.query, hash: DETAILS_HASH });
 }
 
 async function loadForecast() {
   forecastError.value = '';
   // Home always asks for a fresh forecast; the other pages reuse it.
-  const result = await forecastStore.value.load(true);
-  if (!result) forecastError.value = forecastStore.value.state.error || 'The forecast could not be loaded.';
+  const result = await forecastStore.load(true);
+  if (!result) forecastError.value = forecastStore.state.error || 'The forecast could not be loaded.';
 }
 
 /** A change came through the activity feed; bring the counts up to date without a loading state. */
@@ -332,71 +281,20 @@ onMounted(load);
   font-weight: 600;
 }
 
-/* The measure switch sits on the navy band, beside the title. */
-.measure-switch {
+.brief-action {
   display: inline-flex;
-  gap: 2px;
-  padding: 3px;
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  border-radius: var(--radius-pill);
-}
-
-.measure-option {
-  min-height: 34px;
-  padding: 0 14px;
-  border: 0;
-  border-radius: var(--radius-pill);
-  background: transparent;
-  color: var(--color-on-shell-soft);
-  font: inherit;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
   font-size: var(--text-sm);
+  color: var(--color-model-ink);
   font-weight: 600;
-  cursor: pointer;
-  transition: background var(--transition-fast), color var(--transition-fast);
+  text-underline-offset: 4px;
 }
 
-.measure-option:hover {
-  color: var(--color-on-shell);
-  background: rgba(255, 255, 255, 0.08);
-}
-
-.measure-option[aria-pressed='true'] {
-  background: var(--color-model-on-shell);
-  color: var(--color-shell);
-}
-
-.measure-option:focus-visible {
-  outline: 2px solid var(--color-model-on-shell);
+.brief-action:focus-visible {
+  outline: 2px solid currentColor;
   outline-offset: 2px;
-}
-
-/* What the forecast says, in a sentence, on the navy band: the figures carry the model's teal. */
-.forecast-headline {
-  max-width: 44ch;
-  color: var(--color-on-shell);
-  font-size: 26px;
-  font-weight: 600;
-  letter-spacing: -0.016em;
-  line-height: 1.3;
-  text-wrap: pretty;
-}
-
-.forecast-headline strong {
-  color: var(--color-model-on-shell);
-  font-weight: 700;
-  white-space: nowrap;
-}
-
-.forecast-subline {
-  margin-top: 8px;
-  color: var(--color-on-shell-muted);
-  font-size: var(--text-base);
-}
-
-.forecast-subline strong {
-  color: var(--color-on-shell);
-  font-weight: 650;
-  font-variant-numeric: lining-nums tabular-nums;
 }
 
 .forecast-gap {
@@ -438,23 +336,8 @@ onMounted(load);
     padding: 10px 14px;
   }
 
-  .forecast-headline {
-    font-size: 20px;
-  }
-
-  .measure-switch {
-    display: flex;
-    width: 100%;
-  }
-
-  .measure-option {
-    flex: 1 1 0;
-    min-height: 40px;
-    padding: 0 8px;
-  }
-
-  .forecast-subline {
-    font-size: var(--text-sm);
+  .brief-action {
+    min-height: 44px;
   }
 }
 

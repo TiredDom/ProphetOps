@@ -112,12 +112,24 @@ async function route(page, w) {
     if (req.method() === 'GET') return r.fulfill(json({ bookings: w.bookings, packages: w.packages }));
     const body = req.postDataJSON();
     w.writes.push({ method: req.method(), path: url.pathname, body });
+    if (req.method() === 'POST' && url.pathname === '/api/bookings') {
+      const saved = { ...body, revision: 1, backendId: 2000 };
+      w.bookings.push(saved);
+      return r.fulfill(json(saved));
+    }
+    if (url.pathname.endsWith('/rebook')) {
+      const closed = w.bookings.find((b) => b.id === url.pathname.split('/')[3]);
+      const created = { ...closed, id: body.newId, travelDate: body.travelDate, rebookedFrom: closed.id };
+      Object.assign(closed, { closed: true, bookingStatus: 'Rebooked', rebookedTo: created.id });
+      w.bookings.push(created);
+      return r.fulfill(json({ closed, created }));
+    }
     if (url.pathname.endsWith('/bulk')) {
       const changed = [];
       for (const id of body.ids) {
         const b = w.bookings.find((x) => x.id === id);
         if (body.action === 'paid') b.paymentStatus = 'Paid';
-        else b.bookingStatus = 'Confirmed';
+        else b.bookingStatus = { reserve: 'Reserved', confirm: 'Confirmed', complete: 'Completed' }[body.action];
         b.revision += 1;
         changed.push({ ...b });
       }
@@ -221,6 +233,8 @@ test('Record forms, panels, undo and bulk updates', async (t) => {
     const form = page.getByRole('dialog', { name: 'New booking' });
     await form.waitFor();
 
+    assert.equal(await form.locator('#booking-packageId option:checked').innerText(), 'Choose a package');
+    assert.ok(await form.locator('#booking-grossRevenue').isDisabled());
     await form.getByRole('button', { name: 'Save booking' }).click();
     const client = form.locator('#booking-client');
     assert.equal(await client.getAttribute('aria-invalid'), 'true');
@@ -232,6 +246,9 @@ test('Record forms, panels, undo and bulk updates', async (t) => {
     await client.fill('Foxtrot Travel');
     await page.waitForTimeout(50);
     assert.equal(await client.getAttribute('aria-invalid'), null, 'The message goes once the field is right');
+    await form.getByRole('button', { name: 'Save booking' }).click();
+    assert.equal(await page.evaluate(() => document.activeElement?.id), 'booking-packageId');
+    assert.equal(w.writes.length, 0);
 
     await page.keyboard.press('Escape');
     const discard = form.getByRole('alertdialog');
@@ -307,6 +324,33 @@ test('Record forms, panels, undo and bulk updates', async (t) => {
     await page.close();
   });
 
+  await t.test('3a. Team search hides empty roles and offers one clear action that restores focus', async () => {
+    const page = await browser.newPage({ viewport: { width: 390, height: 800 } });
+    await route(page, world());
+    await page.goto(`${BASE_URL}/team`);
+    const accounts = page.getByRole('region', { name: 'Team accounts' });
+    const search = accounts.getByRole('textbox', { name: 'Search name, email or access level' });
+    await search.waitFor();
+    const roles = accounts.getByRole('heading', { level: 2 });
+    assert.equal(await roles.count(), 3, 'Unassigned access levels remain available before searching');
+    await search.fill('  cAsEy  ');
+    assert.equal(await roles.count(), 1);
+    assert.match(await roles.innerText(), /Staff/);
+    assert.equal(await accounts.locator('.access-group-empty').count(), 0);
+
+    await search.fill('unmatched');
+    assert.equal(await roles.count(), 0);
+    assert.match(await accounts.getByRole('status').innerText(), /No team accounts match your search/);
+    const clear = accounts.getByRole('button', { name: 'Clear search', exact: true });
+    assert.equal(await clear.count(), 1);
+    await clear.press('Enter');
+    assert.equal(await search.inputValue(), '');
+    assert.ok(await search.evaluate((el) => el === document.activeElement));
+    assert.equal(await roles.count(), 3);
+    assert.equal(await accounts.locator('.person').count(), 2);
+    await page.close();
+  });
+
   await t.test('4. A quick change says what it did and can be undone, by button or Ctrl+Z', async () => {
     const w = world();
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
@@ -363,6 +407,30 @@ test('Record forms, panels, undo and bulk updates', async (t) => {
     await page.close();
   });
 
+  await t.test('5a. Folding prunes Shift and select-all selections before a bulk update', async () => {
+    const w = world();
+    const page = await browser.newPage({ viewport: { width: 1024, height: 720 } });
+    await route(page, w);
+    await page.goto(`${BASE_URL}/bookings`);
+    await page.getByRole('checkbox', { name: /BKG-1002/ }).check();
+    await page.getByRole('checkbox', { name: /BKG-1003/ }).click({ modifiers: ['Shift'] });
+    await page.getByRole('region', { name: '3 selected' }).waitFor();
+    const october = page.getByRole('button', { name: 'October 2026' });
+    await october.click();
+    await page.locator('.toast', { hasText: 'Removed 2 bookings' }).waitFor();
+    const bar = page.getByRole('region', { name: '1 selected' });
+    assert.match(await bar.innerText(), /BKG-1003/);
+    await october.click();
+    const all = page.getByRole('checkbox', { name: /Select all 3/ });
+    assert.ok(await all.evaluate((e) => e.indeterminate));
+    await all.check();
+    await page.getByRole('button', { name: 'September 2026' }).click();
+    await page.getByRole('region', { name: '2 selected' }).getByRole('button', { name: 'Mark 1 as paid' }).click();
+    await until(() => w.writes.length);
+    assert.deepEqual(w.writes[0].body.ids, ['BKG-1002']);
+    await page.close();
+  });
+
   await t.test('6. A booking saved elsewhere meanwhile is merged into the draft, not thrown away', async () => {
     const w = world();
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
@@ -398,6 +466,7 @@ test('Record forms, panels, undo and bulk updates', async (t) => {
     await first.getByRole('button', { name: 'Add booking' }).click();
     await first.getByRole('dialog', { name: 'New booking' }).waitFor();
     await first.locator('#booking-client').fill('Golf Group');
+    await first.locator('#booking-packageId').selectOption('PKG-2');
     await first.locator('#booking-notes').fill('Two rooms, sea view');
     await first.waitForTimeout(700);
     await first.close({ runBeforeUnload: false });
@@ -410,10 +479,12 @@ test('Record forms, panels, undo and bulk updates', async (t) => {
     await form.waitFor();
     assert.ok((await form.locator('.drawer-form-merge').innerText()).includes('Restored the booking you started'));
     assert.equal(await form.locator('#booking-client').inputValue(), 'Golf Group');
+    assert.equal(await form.locator('#booking-packageId').inputValue(), 'PKG-2');
     assert.equal(await form.locator('#booking-notes').inputValue(), 'Two rooms, sea view');
 
     await form.getByRole('button', { name: 'Start over' }).click();
     assert.equal(await form.locator('#booking-client').inputValue(), '', 'Start over clears the draft');
+    assert.equal(await form.locator('#booking-packageId option:checked').innerText(), 'Choose a package');
     await again.keyboard.press('Escape');
     await form.waitFor({ state: 'detached' });
     await again.getByRole('button', { name: 'Add booking' }).click();
@@ -434,11 +505,63 @@ test('Record forms, panels, undo and bulk updates', async (t) => {
 
     await form.locator('#booking-packageId').focus();
     await page.keyboard.press('Tab');
+    assert.equal(await page.evaluate(() => document.activeElement?.id), 'booking-y');
+    await page.keyboard.press('Tab');
     assert.equal(await page.evaluate(() => document.activeElement?.id), 'booking-grossRevenue');
     await page.keyboard.type('25000');
     assert.equal(await price.inputValue(), '25000', 'Typing replaces the price');
     await page.keyboard.press('Tab');
     assert.equal(await price.inputValue(), '25,000', 'The figure reads with commas again once left');
+    await page.close();
+  });
+
+  await t.test('9. A new reservation keeps its booking step and payment visible after closing', async () => {
+    const w = world();
+    const page = await browser.newPage({ viewport: { width: 320, height: 760 } });
+    await route(page, w);
+    await page.goto(`${BASE_URL}/bookings?new=1`);
+    await page.locator('#booking-client').fill('Sunrise Tours');
+    await page.locator('#booking-packageId').selectOption('PKG-2');
+    await page.locator('#booking-y').fill('4');
+    await page.getByRole('button', { name: 'Save booking' }).click();
+    const toast = page.locator('.toast', { hasText: 'added for Sunrise Tours' });
+    await toast.getByRole('button', { name: 'Open' }).click();
+    assert.equal(w.writes[0].body.grossRevenue, 72000);
+    await page.getByRole('button', { name: 'Mark as reserved' }).click();
+    await page.locator('.toast', { hasText: 'reserved for Sunrise Tours. Next, confirm booking.' }).waitFor();
+    await page.keyboard.press('Escape');
+    await page.getByRole('dialog').waitFor({ state: 'detached' });
+    const row = page.getByRole('button', { name: /Sunrise Tours.*Booking reserved.*Payment pending/ });
+    assert.ok(await row.isVisible());
+    assert.match(await row.innerText(), /Booking reserved\s+Payment pending/);
+    await page.close();
+  });
+
+  await t.test('10. Missing travel date opens that field, and rebooking uses the drawer footer', async () => {
+    const w = world();
+    const page = await browser.newPage({ viewport: { width: 390, height: 800 } });
+    await route(page, w);
+    await page.goto(`${BASE_URL}/bookings?open=BKG-1002`);
+    const detail = page.getByRole('dialog', { name: 'Booking BKG-1002' });
+    await detail.getByRole('button', { name: 'Add the travel date' }).click();
+    await page.locator('#booking-travelDate:focus').waitFor({ timeout: 3000 });
+    await page.keyboard.press('Escape');
+    const footer = detail.locator('.slide-drawer-footer');
+    const menu = detail.getByRole('button', { name: 'Rebook or cancel' });
+    await menu.click();
+    await detail.getByRole('menuitem', { name: /Rebook/ }).click();
+    assert.equal(await footer.getByText('Edit booking').count(), 0);
+    await footer.getByRole('button', { name: 'Keep as is' }).click();
+    assert.equal(w.writes.length, 0);
+    await menu.click();
+    await detail.getByRole('menuitem', { name: /Rebook/ }).click();
+    await detail.locator('#plan-reason').selectOption({ index: 1 });
+    await detail.locator('#plan-date').fill('2026-10-18');
+    await footer.getByRole('button', { name: 'Rebook' }).click();
+    await until(() => w.writes.length);
+    assert.equal(w.writes[0].path, '/api/bookings/BKG-1002/rebook');
+    assert.equal(w.writes[0].body.travelDate, '2026-10-18');
+    await page.getByRole('dialog', { name: `Booking ${w.writes[0].body.newId}` }).waitFor();
     await page.close();
   });
 });

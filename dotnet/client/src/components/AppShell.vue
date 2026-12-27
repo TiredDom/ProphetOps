@@ -1,5 +1,5 @@
 <template>
-  <div class="app-shell" :class="{ 'account-open': accountOpen, 'sidebar-collapsed': railMode }" @keydown="onShellKeydown">
+  <div class="app-shell" :class="{ 'account-open': accountOpen, 'sidebar-collapsed': railMode }">
     <a class="skip-link" href="#main-content">Skip to content</a>
 
     <div class="account-scrim" aria-hidden="true" @click="closeAccount"></div>
@@ -23,19 +23,7 @@
       @scroll.capture="tip = null"
     >
       <div class="brand">
-        <span class="brand-mark" aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="none" stroke-linecap="round" stroke-linejoin="round" focusable="false">
-            <polyline points="3.5 17.5 8 13 11 15 13.5 11.5" stroke="#FFFFFF" stroke-width="2.4" />
-            <polyline
-              points="13.5 11.5 16.8 8.2 20.5 6"
-              stroke="#86D9C5"
-              stroke-width="2.4"
-              stroke-dasharray="1.4 2.6"
-              stroke-dashoffset="0.7"
-            />
-            <circle cx="13.5" cy="11.5" r="2.28" fill="#FFFFFF" />
-          </svg>
-        </span>
+        <BrandMark />
         <p class="brand-name">ProphetOps</p>
         <p class="brand-subtitle">{{ businessName }}</p>
         <!-- Wide screens only: folds the sidebar to its icons, and remembers the choice. -->
@@ -197,6 +185,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import BrandMark from './BrandMark.vue';
 import { useAuth } from '../stores/auth';
 import { accountLinksFor, canAccess, canSeeForecast, navFor } from '../nav';
 import { useMediaQuery } from '../composables/useMediaQuery';
@@ -226,7 +215,7 @@ const signOutError = ref('');
 // Matches the stylesheet breakpoint where the sidebar turns into the account sheet.
 const sheetMode = useMediaQuery('(max-width: 1024px)');
 
-useModalFocus(sidebar, () => accountOpen.value && sheetMode.value);
+useModalFocus(sidebar, () => accountOpen.value && sheetMode.value, closeAccount);
 
 watch(sheetMode, (narrow) => {
   if (!narrow) accountOpen.value = false;
@@ -295,10 +284,6 @@ watch(() => route.fullPath, () => {
 
 function closeAccount() {
   accountOpen.value = false;
-}
-
-function onShellKeydown(event: KeyboardEvent) {
-  if (event.key === 'Escape' && accountOpen.value) closeAccount();
 }
 
 const items = computed(() => navFor(state.user?.role));

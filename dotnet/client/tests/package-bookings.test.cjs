@@ -101,7 +101,7 @@ test('Who booked, in the package panel', async (t) => {
     assert.equal(await page.locator('.who-open').first().getAttribute('href'), '/bookings?open=BKG-1010');
     assert.equal(await page.locator('.who-client').first().getAttribute('href'), '/bookings?q=Client+10');
     assert.equal(await page.getByRole('link', { name: 'See all 10 bookings' }).getAttribute('href'), '/bookings?pkg=PKG-1');
-    assert.equal(await page.getByRole('link', { name: /See its bookings/ }).getAttribute('href'), '/bookings?pkg=PKG-1');
+    assert.equal(await page.locator('a[href="/bookings?pkg=PKG-1"]').count(), 1, 'One link to the filtered booking list');
 
     // Opening another package does not load the bookings again.
     assert.equal(state.calls, 1);
@@ -131,6 +131,7 @@ test('Who booked, in the package panel', async (t) => {
     await page.getByRole('alert').filter({ hasText: 'could not load the bookings' }).waitFor();
     await page.getByRole('button', { name: 'Try again' }).click();
     await page.getByText('No one has booked this package yet.').waitFor();
+    assert.equal(await page.getByRole('link', { name: /See its bookings/ }).getAttribute('href'), '/bookings?pkg=PKG-3');
     assert.equal(state.calls, 2);
     assert.equal(await page.locator('.who-row').count(), 0);
     await page.close();

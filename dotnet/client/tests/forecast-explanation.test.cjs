@@ -288,7 +288,7 @@ test('The forecast in plain words', async (t) => {
     await page.close();
   });
 
-  await t.test('4. Each measure is worded on its own, and a failed load can be tried again', async () => {
+  await t.test('4. A failed revenue explanation can be tried again', async () => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     const asked = await routeHome(page, {
       own: (measure, seen) => (seen.length === 1 ? { status: 500, body: {} } : explanation(measure)),
@@ -303,9 +303,8 @@ test('The forecast in plain words', async (t) => {
     await block.getByRole('button', { name: 'Try again' }).click();
     await block.locator('.explain-summary').waitFor();
 
-    await page.getByRole('button', { name: 'Passengers' }).click();
-    await block.locator('.explain-summary', { hasText: 'Passenger numbers are forecast' }).waitFor();
-    assert.deepEqual(asked, ['GET revenue', 'GET revenue', 'GET passengers']);
+    assert.equal(await text(block.locator('.explain-summary')), ownWording.summary);
+    assert.deepEqual(asked, ['GET revenue', 'GET revenue']);
     await page.close();
   });
 

@@ -1,21 +1,17 @@
 <template>
   <main class="login-shell">
-    <aside class="login-aside">
-      <!-- Signed out, the page names only the product: not whose system it is or what it holds. -->
-      <div class="login-aside-brand">
+    <div class="login-main">
+      <div class="login-brand">
+        <BrandMark />
         <p class="brand-name">ProphetOps</p>
       </div>
-      <p class="login-aside-foot">Authorized access only</p>
-    </aside>
-
-    <div class="login-main">
       <section class="login-card" aria-labelledby="login-title">
         <div class="login-copy">
           <h1 id="login-title">Sign in</h1>
-          <p>Enter your credentials to continue.</p>
+          <p>Use your account email and password.</p>
         </div>
 
-        <form class="login-form" novalidate @submit.prevent="submit">
+        <form class="login-form" :aria-busy="loading" novalidate @submit.prevent="submit">
           <div class="account-field">
             <label for="email">Email</label>
             <div class="account-input">
@@ -84,7 +80,7 @@
         </form>
 
         <div class="login-security-note">
-          <span>Authorized personnel only. Contact your administrator if you need access.</span>
+          <span>Authorized access only. Need an account? Contact your administrator.</span>
         </div>
       </section>
     </div>
@@ -97,6 +93,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { useAuth } from '../stores/auth';
 import { ApiError } from '../api';
 import { canAccess } from '../nav';
+import BrandMark from '../components/BrandMark.vue';
 import UiIcon from '../components/UiIcon.vue';
 
 const router = useRouter();

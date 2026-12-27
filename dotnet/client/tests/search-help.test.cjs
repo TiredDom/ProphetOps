@@ -212,6 +212,55 @@ test('Search, help and keyboard shortcuts', async (t) => {
     await page.close();
   });
 
+  await t.test('Search owns Tab and Escape above an unfinished booking, then restores the field', async () => {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+    await route(page, staff);
+    await page.goto(`${BASE_URL}/bookings`);
+    await page.getByRole('button', { name: 'Add booking', exact: true }).click();
+    const form = page.getByRole('dialog', { name: 'New booking' });
+    const client = form.getByRole('combobox', { name: /Client or agency partner/ });
+    await client.fill('Unsaved trip');
+    await page.keyboard.press('Control+k');
+    const search = page.getByRole('dialog', { name: 'Search and go' });
+    await search.waitFor();
+    const close = search.getByRole('button', { name: 'Esc' });
+    await page.keyboard.press('Tab');
+    assert.ok(await close.evaluate((el) => el === document.activeElement));
+    await page.keyboard.press('Tab');
+    assert.ok(await search.getByRole('combobox').evaluate((el) => el === document.activeElement));
+    await page.keyboard.press('Shift+Tab');
+    assert.ok(await close.evaluate((el) => el === document.activeElement));
+    await page.keyboard.press('Escape');
+    await search.waitFor({ state: 'detached' });
+    assert.ok(await client.evaluate((el) => el === document.activeElement));
+    assert.equal(await client.inputValue(), 'Unsaved trip');
+    assert.equal(await form.getByRole('alertdialog').count(), 0);
+    await page.close();
+  });
+
+  await t.test('Partial search names the unavailable records and can retry without losing the query', async () => {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    await route(page, staff);
+    await page.goto(`${BASE_URL}/packages`);
+    await page.locator('.ledger').waitFor();
+    let offline = true;
+    await page.route('**/api/bookings', (r) => offline ? r.fulfill({ status: 503, body: '' }) : r.fallback());
+    await page.keyboard.press('Control+k');
+    const search = page.getByRole('dialog', { name: 'Search and go' });
+    const field = search.getByRole('combobox');
+    await field.fill('alpha');
+    await search.getByRole('option', { name: /Alpha Escape/ }).waitFor();
+    assert.match(await search.getByRole('status').innerText(), /bookings/);
+    await field.fill('pearl');
+    assert.doesNotMatch(await search.innerText(), /Nothing matches/);
+    offline = false;
+    await search.getByRole('button', { name: 'Retry' }).click();
+    await search.getByRole('option', { name: /Pearl of the East Tours/ }).waitFor();
+    assert.equal(await search.getByRole('status').count(), 0);
+    assert.equal(await field.inputValue(), 'pearl');
+    await page.close();
+  });
+
   await t.test('5. Sign-in names each problem beside its field, and returns to the page asked for', async () => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     await route(page);

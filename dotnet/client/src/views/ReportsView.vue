@@ -55,6 +55,7 @@
           </li>
         </ul>
         <p v-else-if="loading" class="band-wait">Getting the figures…</p>
+        <p v-if="data" class="band-basis">Gross revenue uses full booking values, including unpaid amounts. Actual payments may differ.</p>
       </section>
 
       <div v-if="loading" class="content-panel">
@@ -388,7 +389,13 @@ interface Change {
 
 /** Change against the earlier period. Costs are shown without a good or bad colour. */
 function change(current: number, previous: number, neutral = false): Change {
-  if (previous === 0 && current === 0) return { text: 'No change', tone: 'flat', icon: null };
+  if (current === previous) return { text: 'No change', tone: 'flat', icon: null };
+  // Only the after-costs row can be negative. A percentage across a loss obscures the change.
+  if (current < 0 || previous < 0) {
+    const delta = current - previous;
+    const direction = delta > 0 ? 'up' : 'down';
+    return { text: (delta > 0 ? '+' : '') + peso(delta), tone: direction, icon: direction };
+  }
   if (previous === 0) return { text: 'New this period', tone: neutral ? 'flat' : 'up', icon: null };
   const percent = ((current - previous) / Math.abs(previous)) * 100;
   if (Math.abs(percent) < 0.05) return { text: 'No change', tone: 'flat', icon: null };
@@ -431,9 +438,9 @@ const tiles = computed<Tile[]>(() => {
   const p = d.previous;
   const money = (n: number) => pesoCompact(n);
   const defs = [
-    { key: 'revenue', label: 'Revenue', cur: d.revenue, prev: p?.revenue ?? 0, isMoney: true, worseWhenUp: false },
-    { key: 'costs', label: 'Costs', cur: d.costs, prev: p?.costs ?? 0, isMoney: true, worseWhenUp: true },
-    { key: 'left', label: 'Left after costs', cur: d.profit, prev: p?.profit ?? 0, isMoney: true, worseWhenUp: false },
+    { key: 'revenue', label: 'Gross revenue', cur: d.revenue, prev: p?.revenue ?? 0, isMoney: true, worseWhenUp: false },
+    { key: 'costs', label: 'Recorded costs', cur: d.costs, prev: p?.costs ?? 0, isMoney: true, worseWhenUp: true },
+    { key: 'left', label: 'After costs', cur: d.profit, prev: p?.profit ?? 0, isMoney: true, worseWhenUp: false },
     { key: 'bookings', label: 'Bookings', cur: d.counts.bookings, prev: p?.bookings ?? 0, isMoney: false, worseWhenUp: false },
     { key: 'passengers', label: 'Passengers', cur: d.counts.passengers, prev: p?.passengers ?? 0, isMoney: false, worseWhenUp: false },
   ];
@@ -559,7 +566,7 @@ interface Finding {
   parts: Part[];
 }
 
-/** Up to four sentences: revenue, what was left after costs, the best month, and the leading package. */
+/** Explain exceptions and the main contributors. The band already shows the totals. */
 const findings = computed<Finding[]>(() => {
   const d = data.value;
   if (!d) return [];
@@ -567,38 +574,32 @@ const findings = computed<Finding[]>(() => {
     return [{ icon: 'alert', tone: '', parts: [{ text: 'No bookings or expenses were recorded in this period.' }] }];
   }
 
-  const p = d.previous;
-  const than = earlierPeriod(d);
   const lines: Finding[] = [];
-
-  if (d.revenue > 0) {
-    const line: Part[] = [{ text: 'Revenue came to ' }, { text: peso(d.revenue), strong: true }];
-    if (!p) line.push({ text: ` from ${plural(d.counts.bookings, 'booking')}.` });
-    else if (p.revenue > 0) line.push({ text: ', ' }, ...against(d.revenue, p.revenue, than));
-    else line.push({ text: '; the earlier period had none.' });
-    lines.push({ icon: 'wallet', tone: '', parts: line });
-  } else {
-    lines.push({ icon: 'wallet', tone: '', parts: [{ text: 'No booking revenue was recorded in this period.' }] });
-  }
-
-  const kept: Part[] = d.profit < 0
-    ? [{ text: 'Costs were ' }, { text: peso(-d.profit), strong: true, tone: 'down' }, { text: ' more than revenue.' }]
-    : [{ text: 'After costs, ' }, { text: peso(d.profit), strong: true }, { text: ' was left' }];
-  if (d.profit >= 0) {
-    if (p && p.profit > 0 && d.profit > 0) kept.push({ text: ', ' }, ...against(d.profit, p.profit, than));
-    else kept.push({ text: '.' });
-  }
   const losses = d.monthly.filter((m) => m.afterCosts < 0);
-  if (d.monthly.length > 1 && losses.length) {
-    if (losses.length === d.monthly.length) kept.push({ text: ' Every month ended with costs above revenue.' });
-    else if (losses.length <= 3) kept.push({ text: ' ' }, { text: listOf(losses.map((m) => longMonth(m.month))), strong: true }, { text: ` ended with costs above revenue.` });
-    else kept.push({ text: ` ${losses.length} months ended with costs above revenue; the table below shows which.` });
+  if (losses.length || d.profit < 0) {
+    const single = losses.length === 1 ? losses[0] : null;
+    const parts: Part[] = [{ text: 'Costs exceeded revenue' }];
+    if (single || d.profit < 0) {
+      parts.push({ text: ' by ' }, { text: peso(-(single?.afterCosts ?? d.profit)), strong: true, tone: 'down' });
+      if (!single && losses.length > 1) parts.push({ text: ' overall' });
+    }
+    if (d.monthly.length > 1 && losses.length) {
+      const months = losses.length <= 3
+        ? listOf(losses.map((m) => longMonth(m.month)))
+        : plural(losses.length, 'month');
+      if (d.profit < 0 && !single) parts.push({ text: '. Costs exceeded revenue in ' });
+      else parts.push({ text: ' in ' });
+      parts.push({ text: months, strong: true });
+    }
+    parts.push({ text: '.' });
+    lines.push({ icon: 'alert', tone: 'bad', parts });
   }
-  if (d.revenue > 0 || d.costs > 0) lines.push({ icon: d.profit < 0 ? 'alert' : 'check', tone: d.profit < 0 ? 'bad' : 'good', parts: kept });
 
-  if (d.monthly.length > 1 && d.revenue > 0) {
-    const best = d.monthly.reduce((a, b) => (b.revenue > a.revenue ? b : a));
-    lines.push({ icon: 'calendar', tone: '', parts: [{ text: 'Revenue was highest in ' }, { text: longMonth(best.month), strong: true }, { text: `, at ${peso(best.revenue)}.` }] });
+  // Give short reports a comparison in words when there is no monthly trend to explain.
+  if (d.monthly.length <= 1 && d.revenue > 0 && d.previous && d.previous.revenue > 0) {
+    lines.push({ icon: 'wallet', tone: '', parts: [{ text: 'Revenue was ' }, ...against(d.revenue, d.previous.revenue, earlierPeriod(d))] });
+  } else if (d.revenue === 0) {
+    lines.push({ icon: 'wallet', tone: '', parts: [{ text: 'No booking revenue was recorded in this period.' }] });
   }
 
   const top = d.revenueByPackage[0];
@@ -608,8 +609,12 @@ const findings = computed<Finding[]>(() => {
       tone: '',
       parts: d.revenueByPackage.length === 1
         ? [{ text: 'All revenue came from ' }, { text: top.label, strong: true }, { text: '.' }]
-        : [{ text: top.label, strong: true }, { text: ` brought in the most revenue: ${peso(top.value)}, ${share(top.value, d.revenue)} of the total.` }],
+        : [{ text: top.label, strong: true }, { text: ` led with ${peso(top.value)}, ${share(top.value, d.revenue)} of revenue.` }],
     });
+  }
+  if (d.monthly.length > 1 && d.revenue > 0) {
+    const best = d.monthly.reduce((a, b) => (b.revenue > a.revenue ? b : a));
+    lines.push({ icon: 'calendar', tone: '', parts: [{ text: 'Revenue was highest in ' }, { text: longMonth(best.month), strong: true }, { text: `, at ${peso(best.revenue)}.` }] });
   }
   return lines;
 });
@@ -999,20 +1004,33 @@ onMounted(load);
   font-size: var(--text-sm);
 }
 
-/* Five across where the band has room for every figure in full. The band's own width decides, not
-   the window's, so an open or folded sidebar never squeezes a figure onto two lines. */
+.band-basis {
+  margin: 0;
+  color: var(--color-on-shell-soft);
+  font-size: var(--text-sm);
+}
+
+/* Money values take priority over the shorter counts. */
 .band-tiles {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(3, minmax(0, 1.35fr)) repeat(2, minmax(0, 1fr));
+  gap: 14px 0;
   margin: 0;
-  padding: 0;
+  padding: 14px 0 0;
   list-style: none;
+  border-top: 1px solid var(--color-shell-muted);
+}
+
+@container report-band (min-width: 820px) {
+  .band-tile + .band-tile {
+    padding-left: 16px;
+    border-left: 1px solid var(--color-shell-muted);
+  }
 }
 
 /* A narrower band: the three money figures on the first row, the two counts sharing the second, so
    no row is left with a gap. */
-@container report-band (max-width: 949px) {
+@container report-band (width < 820px) {
   .band-tiles {
     grid-template-columns: repeat(6, minmax(0, 1fr));
   }
@@ -1052,10 +1070,7 @@ onMounted(load);
   flex-direction: column;
   gap: 4px;
   min-width: 0;
-  padding: 12px 14px;
-  border: 1px solid var(--color-shell-muted);
-  border-radius: var(--radius-md);
-  background: rgba(255, 255, 255, 0.04);
+  padding-right: 6px;
 }
 
 .tile-label {
@@ -1067,7 +1082,7 @@ onMounted(load);
    14% of the tile's width keeps it whole down to the narrowest tile. */
 .tile-value {
   color: var(--color-on-shell);
-  font-size: min(var(--text-xl), 14cqi);
+  font-size: clamp(16px, 14cqi, var(--text-xl));
   font-variant-numeric: lining-nums tabular-nums;
   font-weight: 650;
   line-height: 1.2;
@@ -1111,10 +1126,16 @@ onMounted(load);
   display: none;
 }
 
+@container (width < 138px) {
+  .band-tile .figure-full { display: none; }
+  .band-tile .figure-short { display: inline; }
+  .band-tile .tile-from { display: none; }
+}
+
 /* In short: the centrepiece of the summary. */
 .report-findings {
   display: grid;
-  gap: 8px;
+  gap: 6px;
   max-width: 80ch;
   margin: 0 0 22px;
   padding: 0;
@@ -1793,12 +1814,14 @@ onMounted(load);
   }
 
   .band-kicker,
+  .band-basis,
   .report-period-text,
   .report-period-text strong,
   .tile-label,
   .tile-value,
   .tile-from,
-  .tile-change {
+  .band-tile.is-loss .tile-value,
+  .band-tile .tile-change {
     color: #000;
   }
 

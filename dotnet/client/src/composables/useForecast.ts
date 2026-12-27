@@ -46,8 +46,7 @@ function testEntry(): TestEntry {
   return { data: null, error: '', loading: false, loadedAt: 0, owner: '' };
 }
 
-// The accuracy test reruns the forecast from every past month, so it is asked for only when someone
-// opens the model details, and then kept like the forecast itself.
+// Home and the model details share one cached evaluation for each measure.
 const tests = reactive<Record<ForecastMeasure, TestEntry>>({
   revenue: testEntry(),
   bookings: testEntry(),

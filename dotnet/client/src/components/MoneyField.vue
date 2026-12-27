@@ -75,13 +75,13 @@ function onBlur() {
   min-height: 38px;
   padding: 0 10px;
   background: var(--color-surface);
-  border: 1px solid var(--color-border-strong);
+  border: 1px solid var(--color-control-border);
   border-radius: var(--radius-md);
   transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
 }
 
 .money-field:hover {
-  border-color: var(--color-text-faint);
+  border-color: var(--color-text-secondary);
 }
 
 .money-field.focused {

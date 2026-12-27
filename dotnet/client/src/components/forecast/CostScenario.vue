@@ -5,12 +5,12 @@
     v-bind="wrapperAttrs"
   >
     <div v-if="embedded" class="embedded-head">
-      <h3 :id="headingId" class="embedded-title">What the coming months could leave after costs</h3>
-      <p class="embedded-meta">An estimate from the revenue forecast and past spending</p>
+      <h3 :id="headingId" class="embedded-title">Spending assumptions</h3>
+      <p class="embedded-meta">Try a spending level against the revenue forecast. This leaves your records unchanged.</p>
     </div>
     <summary v-else class="scenario-summary">
       <span class="summary-text">
-        <span class="scenario-title">What the coming months could leave after costs</span>
+        <span class="scenario-title">Estimated revenue after costs</span>
         <span class="summary-meta">An estimate from the revenue forecast and past spending</span>
       </span>
       <span v-if="preview" class="summary-preview">
@@ -21,15 +21,15 @@
 
     <div class="scenario-body">
       <fieldset class="assumption">
-        <legend class="assumption-legend">Assume spending</legend>
+        <legend class="assumption-legend">How should we estimate monthly costs?</legend>
         <div class="assumption-options">
           <label class="assumption-option">
             <input v-model="basis" type="radio" name="scenario-basis" value="share" />
-            <span>takes a share of revenue</span>
+            <span>Use a share of forecast revenue</span>
           </label>
           <label class="assumption-option">
             <input v-model="basis" type="radio" name="scenario-basis" value="last-year" />
-            <span>repeats the same month last year</span>
+            <span>Repeat spending from the same month a year earlier</span>
           </label>
         </div>
 
@@ -114,8 +114,11 @@
           brings the forecast up to date.
         </p>
         <p class="scenario-note">
-          A scenario, not a forecast: it shows what the revenue forecast would leave if spending followed the assumption
-          above. Revenue after costs is booking revenue less spending, not profit or cash in hand.
+          The range uses the low and high revenue forecasts for every month.
+          <template v-if="data.basis === 'share' && (data.share ?? 0) > 1">
+            Above 100% spending, higher revenue means a larger loss.
+          </template>
+          This estimate subtracts assumed expenses from booked revenue. It does not measure profit or cash on hand.
         </p>
       </template>
     </div>
@@ -128,6 +131,7 @@ export interface ScenarioSummary {
   status: 'loading' | 'ready' | 'unavailable' | 'error';
   /** Revenue left after costs over the months, when ready; below zero when costs would be higher. */
   amount?: number;
+  canAdjust?: boolean;
   /** "Dec 2026 to Jan 2027". */
   months?: string;
   /** "if spending stays at 68.2% of revenue". */
@@ -186,7 +190,7 @@ const shareProblem = computed(() =>
   shareText.value.trim() && typedShare.value == null ? 'Use a share from 0 to 200%.' : '');
 
 const differsFromRecorded = computed(() =>
-  shareText.value.trim() !== '' && recordedText.value !== '' && shareText.value.trim() !== recordedText.value);
+  shareText.value.trim() !== '' && shareText.value.trim() !== recordedText.value);
 
 const shareNote = computed(() => {
   const period = data.value?.basisPeriod;
@@ -194,30 +198,17 @@ const shareNote = computed(() => {
   return `Spending took ${recordedText.value}% of revenue from ${period.from} to ${period.to}.`;
 });
 
-const assumption = computed(() => {
-  const scenario = data.value;
-  if (!scenario) return '';
-  if (scenario.basis === 'last-year') return 'If spending repeats what was spent in the same month a year earlier,';
-  const period = scenario.basisPeriod;
-  if (!differsFromRecorded.value && period) {
-    return `If spending keeps taking the ${recordedText.value}% of revenue it took from ${period.from} to ${period.to},`;
-  }
-  return `If spending takes ${percentText(scenario.share ?? 0)}% of revenue,`;
-});
-
-const firstMonth = computed(() => data.value?.months[0]?.month ?? '');
-const lastMonth = computed(() => data.value?.months[data.value.months.length - 1]?.month ?? '');
+const firstMonth = computed(() => data.value?.months?.[0]?.month ?? '');
+const lastMonth = computed(() => data.value?.months?.[data.value.months.length - 1]?.month ?? '');
 
 // The summary sentence, as plain text; HighlightedText bolds its amounts and months.
 const leadText = computed(() => {
   const total = data.value?.total;
   if (!data.value || !total) return '';
-  const n = data.value.months.length;
+  const period = firstMonth.value === lastMonth.value ? firstMonth.value : `${firstMonth.value} to ${lastMonth.value}`;
   return (
-    `${assumption.value} the ${n} ${n === 1 ? 'month' : 'months'} from ${firstMonth.value} to ${lastMonth.value} ` +
-    `would leave about ${peso(total.afterCosts)} after costs. ` +
-    `If every month came in at the low or the high end of its forecast range: ` +
-    `${peso(total.afterCostsLower)} to ${peso(total.afterCostsUpper)}.`
+    `For ${period}, estimated revenue after costs is ${peso(total.afterCosts)} ${summaryAssumption.value}. ` +
+    `The range is ${peso(total.afterCostsLower)} to ${peso(total.afterCostsUpper)}.`
   );
 });
 
@@ -230,7 +221,7 @@ const preview = computed(() => {
 const summaryAssumption = computed(() => {
   const scenario = data.value;
   if (!scenario) return '';
-  if (scenario.basis === 'last-year') return 'if spending repeats the same months last year';
+  if (scenario.basis === 'last-year') return 'if spending matches each month a year earlier';
   const share = scenario.share ?? scenario.recordedShare;
   if (share == null) return '';
   const recorded = scenario.recordedShare != null && Math.abs(share - scenario.recordedShare) < 0.0005;
@@ -242,7 +233,11 @@ const summary = computed<ScenarioSummary>(() => {
   const scenario = data.value;
   if (!scenario) return { status: error.value ? 'error' : 'loading' };
   if (!scenario.ok || !scenario.total) {
-    return { status: 'unavailable', reason: scenario.reason ?? 'There is not enough history for an estimate yet.' };
+    return {
+      status: 'unavailable',
+      reason: scenario.reason ?? 'There is not enough history for an estimate yet.',
+      canAdjust: scenario.recordedShare == null && !!scenario.basisPeriod,
+    };
   }
   const first = shortMonth(firstMonth.value);
   const last = shortMonth(lastMonth.value);
@@ -287,13 +282,16 @@ function onToggle(event: Event) {
   open.value = (event.target as HTMLDetailsElement).open;
 }
 
-watch(basis, () => void load());
+watch(basis, () => {
+  clearTimeout(typingTimer);
+  void load();
+});
 
 watch(shareText, (text, before) => {
   // Filling in the recorded share after the first answer is not a change to send back.
-  if (!before && text === recordedText.value) return;
+  if (!before && text === recordedText.value && data.value?.share === data.value?.recordedShare) return;
   clearTimeout(typingTimer);
-  if (shareProblem.value) return;
+  if (shareProblem.value || basis.value !== 'share') return;
   typingTimer = setTimeout(() => void load(), 350);
 });
 
@@ -443,6 +441,7 @@ function joinNames(names: string[]): string {
 
 .scenario-body {
   display: grid;
+  min-width: 0;
   gap: 16px;
 }
 
@@ -471,6 +470,7 @@ function joinNames(names: string[]): string {
 
 .assumption-option {
   display: inline-flex;
+  min-width: 0;
   align-items: center;
   gap: 8px;
   min-height: 32px;
@@ -480,6 +480,7 @@ function joinNames(names: string[]): string {
 }
 
 .assumption-option input {
+  flex: none;
   width: 16px;
   height: 16px;
   margin: 0;

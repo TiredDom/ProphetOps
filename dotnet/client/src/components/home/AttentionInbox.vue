@@ -9,7 +9,7 @@
       <span class="all-clear-mark" aria-hidden="true"><UiIcon name="check" :stroke-width="2.4" /></span>
       <div>
         <p class="all-clear-title">All clear</p>
-        <p class="all-clear-text">No unpaid bookings, and every package has slots available.</p>
+        <p class="all-clear-text">No unpaid bookings or packages low on slots.</p>
       </div>
     </div>
 
@@ -23,7 +23,7 @@
           <span class="inbox-mark" aria-hidden="true"><UiIcon name="wallet" /></span>
           <span class="inbox-main">
             <span class="inbox-title">{{ unpaid.count }} unpaid {{ unpaid.count === 1 ? 'booking' : 'bookings' }}</span>
-            <span class="inbox-detail">Partly paid or awaiting payment</span>
+            <span class="inbox-detail">Includes partial payments. Amounts paid aren’t tracked.</span>
           </span>
           <span class="inbox-figure">
             <strong>{{ peso(unpaid.amount) }}</strong>
@@ -83,7 +83,7 @@ const SHOWN = 3;
 
 const shown = computed(() => props.low.slice(0, SHOWN));
 const hasCritical = computed(() => props.low.some((p) => p.status === 'Critical'));
-const openCount = computed(() => (props.unpaid.count > 0 ? 1 : 0) + (props.low.length > 0 ? 1 : 0));
+const openCount = computed(() => props.unpaid.count + props.low.length);
 </script>
 
 <style scoped>

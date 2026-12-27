@@ -61,7 +61,7 @@
       </p>
     </section>
 
-    <ForecastAccuracy :measure="measure" :active="active" />
+    <ForecastAccuracy :measure="measure" />
 
     <section class="details-block model-block" aria-labelledby="model-title">
       <h3 id="model-title" class="details-heading">Model details</h3>
@@ -143,7 +143,7 @@ import ForecastAccuracy from './forecast/ForecastAccuracy.vue';
 import ForecastExplanation from './forecast/ForecastExplanation.vue';
 import UiIcon from './UiIcon.vue';
 
-/** `active` is whether the details are open; the accuracy test is only asked for then. */
+/** The explanation waits until the details are open. Accuracy is shared with the headline. */
 const props = withDefaults(defineProps<{ data: ForecastData; active?: boolean }>(), { active: false });
 
 const measure = computed(() => measureOf(props.data.measure));

@@ -306,8 +306,13 @@ test('Home forecast, insufficient history and mobile UX', async (t) => {
     }));
     await page.route('**/api/dashboard', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(mockInsufficientDashboard) }));
     await page.route('**/api/forecast', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(mockActiveForecast) }));
+    await page.route('**/api/forecast/evaluation**', route => route.fulfill({ json: mockEvaluationTooShort }));
     await page.route('**/api/activity**', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(mockActivity) }));
-    await page.route('**/api/expenses', route => route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }));
+    await page.route('**/api/expenses', route => route.fulfill({ json: [
+      { date: '2026-09-12', amount: 1200, category: 'Overhead' },
+      { date: '2026-09-13', amount: 850, category: 'Marketing' },
+      { date: '2026-09-14', amount: 100, category: 'Other', voided: true },
+    ] }));
     await page.route('**/api/auth/logout', route => {
       if (failLogout) return route.fulfill({ status: 503, contentType: 'application/json', body: '{"message":"Unavailable"}' });
       signedOut = true;
@@ -348,7 +353,36 @@ test('Home forecast, insufficient history and mobile UX', async (t) => {
       if (narrow) await page.keyboard.press('Escape');
     }
 
+    for (const label of ['Past 6 months', 'Past 12 months']) {
+      const button = page.getByRole('button', { name: label });
+      await button.click();
+      assert.equal(await button.getAttribute('aria-pressed'), 'true');
+      assert.ok(await button.evaluate((el) => el.scrollWidth <= el.clientWidth), 'History label fits');
+    }
+    const previous = page.getByRole('button', { name: 'Previous month' });
+    const next = page.getByRole('button', { name: 'Next month' });
+    for (const control of [previous, next]) {
+      const rect = await control.boundingBox();
+      assert.ok(rect.width >= 44 && rect.height >= 44, 'Touch targets must be at least 44px');
+    }
+    await previous.click();
+    assert.match(await page.locator('.chart-tooltip-group').textContent(), /September 2026/);
+    const monthStatus = page.locator('.month-controls [role=status]');
+    assert.match(await monthStatus.textContent(), /September 2026.*recorded expenses ₱2,050.*Overhead ₱1,200.*Marketing ₱850/);
+    await next.click();
+    assert.match(await page.locator('.chart-tooltip-group').textContent(), /October 2026/);
+    await page.keyboard.press('ArrowRight');
+    assert.match(await page.locator('.chart-tooltip-group').textContent(), /November 2026/);
+    await page.keyboard.press('Escape');
+    assert.equal(await page.locator('.chart-tooltip-group').count(), 0);
     const months = page.locator('.month-target');
+    await months.first().click();
+    await next.click();
+    assert.match(await monthStatus.textContent(), /September 2026/, 'Step from the clicked August point');
+    await months.first().focus();
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('ArrowRight');
+    assert.match(await monthStatus.textContent(), /September 2026/, 'Step from the focused August point');
     await months.first().focus();
     await page.keyboard.press('ArrowRight');
     await page.waitForFunction(() => document.activeElement === document.querySelectorAll('.month-target')[1]);

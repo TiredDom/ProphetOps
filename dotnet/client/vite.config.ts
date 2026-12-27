@@ -12,5 +12,9 @@ export default defineConfig({
   build: {
     outDir: '../ProphetOps.Api/wwwroot',
     emptyOutDir: true,
+    // Keep the framework bundle cacheable across changes to the agency screens.
+    rollupOptions: {
+      output: { manualChunks: { framework: ['vue', 'vue-router'] } },
+    },
   },
 });

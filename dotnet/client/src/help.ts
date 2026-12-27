@@ -36,10 +36,10 @@ export const helpTopics: HelpTopic[] = [
         kind: 'steps',
         items: [
           'On Bookings, choose Add booking (or press N).',
-          'Pick Ready-made package, or Tailored trip for a quotation of your own.',
-          'Choose the package. Each one shows the seats left; a full package cannot be picked.',
-          'Enter the client and the number of passengers. The price fills in as passengers × the package price; change it for a discount or extras.',
-          'Add the travel date if it is known, set the payment status, then Save booking. Every new booking starts as Pending.',
+          'Pick Ready-made package or Tailored (custom) trip, then enter the client’s name.',
+          'For a ready-made trip, select a package with enough open seats. If you started from Packages or reopened a draft, check the package already shown.',
+          'Enter the passenger count. The package price fills in once you choose a package. Check the total and adjust it for discounts or extras. For a tailored trip, enter your own quote.',
+          'Check the booking date, add the travel date if known and set the payment status. Choose Save booking. The booking starts as Pending and holds seats on the selected package.',
         ],
       },
       {
@@ -59,20 +59,22 @@ export const helpTopics: HelpTopic[] = [
     summary: 'Update one booking from its panel, or several at once.',
     pages: ['/bookings', '/home'],
     access: '/bookings',
-    keywords: 'paid payment confirm confirmed status bulk several select many undo partially paid booked value unpaid',
+    keywords: 'paid payment confirm confirmed status bulk several select many undo partially paid booked value unpaid follow-up stage balance receipts fold month',
     blocks: [
       {
         kind: 'steps',
         items: [
-          'Open the booking from the list. Its steps are at the top: Pending, Reserved, Confirmed, Completed.',
-          'Choose the next step (Mark as reserved, Confirm booking, then Mark as completed once the travel date has come and it is paid), or Mark as paid.',
-          'For several at once, tick their boxes (shift-click ticks a run of rows; on a phone, tap Select first), then choose Mark as paid or Confirm in the bar at the bottom. Confirm works on reserved bookings.',
-          'Changed your mind? Choose Undo on the notice, or press Ctrl+Z (⌘Z on a Mac) while it shows. Only an Admin or the Owner can move a booking back a step.',
+          'Check the booking stage beside the client’s name and read Payment separately. A Reserved booking holds seats even when payment is pending.',
+          'Open the booking and choose Mark as reserved, then Confirm booking when the trip is confirmed. Confirmation moves the seats from on hold to sold.',
+          'Choose Mark as paid once you have received full payment. Mark as completed becomes available when the travel date has arrived and the booking is fully paid.',
+          'For a batch, tick the bookings or Shift-click to select a range. On a phone, choose Select bookings from the three-dot menu first. Folding a month removes its bookings from the selection.',
+          'Check the counts at the bottom before marking bookings paid or confirming them. Only visible selections count. Confirm applies only to Reserved bookings.',
+          'When Undo appears, choose it or press Ctrl+Z (⌘Z on a Mac) while the notice shows. Only an Admin or the Owner can move a booking back a step.',
         ],
       },
       {
         kind: 'text',
-        text: 'Partially paid is a status only: the amounts of part-payments are not recorded. That is why the unpaid figure is called booked value, the value of the bookings, not the balance owed.',
+        text: 'Under Payment follow-up, choose Show unpaid to find pending and partially paid bookings. The booked value is their full price. ProphetOps records payment status only, so check receipts for the outstanding balance.',
       },
     ],
     related: ['change-plans', 'shortcuts'],
@@ -88,8 +90,8 @@ export const helpTopics: HelpTopic[] = [
       {
         kind: 'steps',
         items: [
-          'Open the booking, choose Cancel booking or Rebook, and say what happened.',
-          'To rebook, pick the new travel date, and another package if the trip changes. A new booking takes its place, and the two stay linked.',
+          'Open the booking and choose Rebook or cancel beside the quick updates. Choose Rebook or Cancel booking and give a reason.',
+          'For a rebooking, pick the new travel date and check the package and price. Choose Rebook at the bottom to create a linked replacement. Keep as is leaves the original booking unchanged.',
           'To see cancelled and rebooked bookings, choose the three dots above the list, then Show cancelled and rebooked.',
         ],
       },
@@ -142,7 +144,7 @@ export const helpTopics: HelpTopic[] = [
           ['Open slots', 'Seats still for sale. A booking takes its passengers from here.'],
           ['Sold slots', 'Seats of confirmed bookings, kept up to date as bookings are confirmed, edited, cancelled or voided.'],
           ['On hold', 'Seats of bookings not confirmed yet (Pending or Reserved). Confirming the booking makes them sold; cancelling or voiding it puts them back on sale. The bookings keep this number, so it is not typed in.'],
-          ['Low and Critical', 'Worked out from the slots left, using the levels on the Critical, Low and Normal cards above the package list. Choose a card to list those packages. An Admin or the Owner can change the levels: choose the three dots above the list, then Set slot levels.'],
+          ['Stock today', 'Critical, Low and Normal describe the number of open slots right now. Select a level to filter the package list. An Admin or the Owner can change the thresholds under Set slot levels in the three-dot menu.'],
         ],
       },
       {
@@ -164,13 +166,14 @@ export const helpTopics: HelpTopic[] = [
         kind: 'steps',
         items: [
           'Choose Add expense (or press N), then the date, category and amount.',
-          'Pending means still owed. Mark it paid from its panel when it is settled, or tick several and mark them paid together.',
           'Name the related package to keep its costs together in Reports.',
+          'Choose Pending for costs still owed. Once settled, open the expense and mark it paid.',
+          'To settle several expenses, tick their boxes and check the count before marking them paid. On a phone, choose Select expenses from the three-dot menu first. Folding a month removes its expenses from the selection.',
         ],
       },
       {
         kind: 'text',
-        text: 'Expenses are recorded, not forecast. The spending suggestions above the list come from the revenue forecast and point to last year’s spending in the same month.',
+        text: 'For a spending comparison, choose Adjust estimate or Show comparisons above the list. Under Compare recorded expenses, choose a month to see the previous year’s records. This clears any search, category or pending filter.',
       },
     ],
     related: ['forecast-decisions', 'cost-scenario', 'export'],
@@ -178,30 +181,31 @@ export const helpTopics: HelpTopic[] = [
   {
     id: 'read-forecast',
     title: 'Read the forecast',
-    summary: 'What the line, the shaded range and the average miss mean.',
+    summary: 'What the line, the shaded range and the average error mean.',
     pages: ['/home', '/bookings', '/packages', '/expenses'],
     access: '/home',
-    keywords: 'forecast holt-winters holt winters model prediction range likely 80% average miss mape season trend 24 months chart line seasonal accuracy',
+    keywords: 'forecast holt-winters holt winters model prediction range likely 80% average miss mape season trend 24 months chart line seasonal accuracy revenue peak arrows history payment follow-up slots',
     blocks: [
       {
         kind: 'text',
-        text: 'The forecast uses Holt-Winters, a method that learns three things from past months: the usual level, the trend, and the pattern that repeats every 12 months. It projects them six months ahead.',
+        text: 'Start with the forecast dates on Home. The total covers all six months of booking revenue. The peak shows the month with the highest expected revenue and its amount. The 80% range applies to that month alone. Links in the header open unpaid bookings and packages low on slots when there are records to review.',
       },
       {
         kind: 'terms',
         items: [
-          ['Solid navy line', 'Recorded months: gross booking revenue (or bookings, or passengers) without voided bookings.'],
-          ['Dashed teal line', 'The forecast. Teal always marks something the model produced, never a recorded figure.'],
-          ['Shaded range', 'The likely range: in about 8 months out of 10, the real figure should land inside it.'],
-          ['Average miss', 'How far the model’s fitted values were from the recorded months, on average. It describes the fit on the past, not a promise about the future. The accuracy test in the model details checks the forecast on months it had not seen.'],
+          ['Solid navy line', 'Gross revenue by booking date. Voided, cancelled and replaced bookings are excluded.'],
+          ['Dashed teal line', 'Holt-Winters projects the usual level, trend and yearly seasonal pattern into the next six months.'],
+          ['Shaded range', 'The 80% prediction range aims to cover about 8 in 10 outcomes. View test shows how often it did so on past records.'],
+          ['Average error', 'Below the chart, compare the model’s error on unseen months with the error from repeating the same month last year. A smaller error means a closer estimate on those records.'],
         ],
       },
       {
         kind: 'list',
         items: [
-          'It needs at least 24 months of records to tell the seasonal pattern from the trend.',
+          'Tap a forecast point or use the arrows below the chart. The monthly estimate and 80% range change together. The total still covers all six months. Press Escape to return to the peak.',
+          'The forecast needs at least 24 months of records to tell the seasonal pattern from the trend.',
           'If recent months have no bookings, the forecast works from the last month that has them, and says so. Record those months to bring it up to date.',
-          'Counts are by booking date, for the whole agency.',
+          'Bookings compares the current month with expected booking counts and revenue. Packages shows passenger demand. Both count by booking date for the whole agency.',
           'It is worked out again whenever bookings change. The running month joins in once it is over.',
           'It does not forecast expenses, cash, profit, or individual packages. The cost scenario and each package’s expected demand are built on it with a stated assumption.',
         ],
@@ -220,8 +224,8 @@ export const helpTopics: HelpTopic[] = [
       {
         kind: 'steps',
         items: [
-          'On Home, open Monthly figures and model details.',
-          'Read Accuracy on months it had not seen.',
+          'On Home, compare the two average errors below the chart. Choose View test for the breakdown.',
+          'Under Accuracy on months it had not seen, compare the two methods at each forecast horizon. You can also find the table in Monthly figures and model details.',
           'Choose Download the test as CSV for every forecast it compared, one row each.',
         ],
       },
@@ -232,7 +236,7 @@ export const helpTopics: HelpTopic[] = [
       {
         kind: 'terms',
         items: [
-          ['Holt-Winters miss', 'The average difference between the forecast and the recorded figure, as a share of the recorded figure.'],
+          ['Holt-Winters miss', 'The average absolute difference from the recorded figure. Percentage errors exclude months with zero revenue. If percentages are unavailable, the summary compares misses in pesos.'],
           ['Same month last year', 'The miss of the simplest seasonal guess: repeating what was recorded a year earlier. A useful forecast should miss less.'],
           ['Inside the range', 'How often the recorded figure fell inside the 80% range. About 8 in 10 is what the range aims for.'],
         ],
@@ -278,7 +282,7 @@ export const helpTopics: HelpTopic[] = [
   {
     id: 'forecast-decisions',
     title: 'Act on the forecast’s suggestions',
-    summary: 'Each suggestion shows its evidence and a next step. The decision stays yours.',
+    summary: 'Check the forecast against last year’s spending and the bookings already in hand.',
     pages: ['/home', '/expenses', '/packages', '/bookings'],
     access: '/home',
     keywords: 'decision decisions suggestion recommendation review evidence peak uncertainty decrease spending plan',
@@ -286,15 +290,15 @@ export const helpTopics: HelpTopic[] = [
       {
         kind: 'steps',
         items: [
-          'Read the suggestion and the evidence under it: the months it rests on and how they compare.',
-          'Select it to see those months on the chart.',
-          'Follow its link, usually to the same month last year, to check what actually happened then.',
-          'Weigh it against what you know that the model cannot: bookings in hand, supplier quotes, events.',
+          'On Home, find Decisions to review below the chart. The link beside it opens recorded spending for the peak month one year earlier.',
+          'Under Decisions to review, select a suggestion to highlight the relevant months on the chart. Several suggestions about one month share a single spending comparison.',
+          'On Expenses, choose Adjust estimate or Show comparisons to find the same months under Compare recorded expenses.',
+          'Review current bookings, supplier quotes and upcoming events before committing to new spending.',
         ],
       },
       {
         kind: 'text',
-        text: 'Revenue suggestions are about spending. Booking and passenger suggestions are about preparing for demand: seats, staff and suppliers.',
+        text: 'For capacity decisions, use Agency demand and May run short on Packages. Open a package to compare its expected passengers with the slots available today.',
       },
     ],
     related: ['read-forecast', 'cost-scenario', 'package-demand'],
@@ -310,14 +314,14 @@ export const helpTopics: HelpTopic[] = [
       {
         kind: 'steps',
         items: [
-          'On Expenses, find the after-costs line at the end of the forecast’s suggestions, and choose Adjust estimate.',
-          'Choose how spending is assumed: as a share of revenue, or the same as the same month last year.',
+          'On Expenses, choose Adjust estimate beside Estimated revenue after costs above the list.',
+          'Use a share of forecast revenue or repeat spending from the same month a year earlier.',
           'For a share, type the percentage to try. The button beside it puts back the share spending took over the last 12 recorded months.',
         ],
       },
       {
         kind: 'text',
-        text: 'Revenue comes from the Holt-Winters forecast, with its 80% range. Spending is not forecast: it is the assumption you chose, applied month by month, so revenue after costs is a scenario to plan with, not a prediction.',
+        text: 'The estimate subtracts your assumed spending from forecast booking revenue each month. The range uses the low and high revenue forecasts. If spending exceeds 100% of revenue, higher revenue means a larger loss. The estimate cannot tell you how much cash is available.',
       },
       {
         kind: 'list',
@@ -341,8 +345,8 @@ export const helpTopics: HelpTopic[] = [
       {
         kind: 'steps',
         items: [
-          'On Packages, read the Demand outlook band, or choose Show them beside May run short to list those packages.',
-          'Open a package to read Expected demand: the passengers expected over the next three months, with a range, against its open slots.',
+          'On Packages, read the dates under Agency demand. This outlook covers the whole agency. Under May run short, choose Show it or Show them to filter the list.',
+          'Open a package. Stock today describes the current number of open slots. Under the seat bar, compare Expected demand for the dates shown (up to three months) with those slots. A package can have Normal stock today and still run short.',
           'Where a price is suggested, choose Use this price to fill it into the package form. Review it and save, or close the form to keep the price as it is.',
         ],
       },
@@ -352,7 +356,7 @@ export const helpTopics: HelpTopic[] = [
           ['Share', 'The package’s part of all passengers booked over the last 12 recorded months. Tailored trips count in the total but belong to no package.'],
           ['Likely to run short', 'Even the low end of the expected passengers is more than the open slots.'],
           ['Could run short', 'The high end is more than the open slots; the low end is not.'],
-          ['Price to consider', 'About 5% more for a package likely to run short, or a limited offer of about 5% off when at least 10 slots are open and even the high end would fill under half of them. Rounded to ₱100, never more than 10% either way.'],
+          ['Price to consider', 'About 5% more for a package likely to run short, or a limited offer of about 5% off when at least 10 slots are open and even the high end would fill at most half of them. Rounded to ₱100, never more than 10% either way.'],
         ],
       },
       {
@@ -374,16 +378,16 @@ export const helpTopics: HelpTopic[] = [
         kind: 'steps',
         items: [
           'Choose a period. It is kept in the address, so the page can be bookmarked or shared.',
-          'Read the statement: this period, the one before it, and the change. A period that is not over yet is compared with the same stretch of the one before.',
+          'Check which months had higher costs than revenue and which package contributed the most. The summary table compares the same stretch of each period.',
           'Print it, or Export CSV for the monthly figures and a total.',
         ],
       },
       {
         kind: 'terms',
         items: [
-          ['Revenue', 'Gross booking revenue, without voided bookings: the same figure on every page.'],
-          ['Costs', 'Recorded expenses, without voided ones.'],
-          ['Revenue after costs', 'Revenue less recorded costs. It is not accounting profit.'],
+          ['Gross revenue', 'Full booking values, including unpaid amounts. Voided, cancelled and rebooked trips are excluded.'],
+          ['Recorded costs', 'Expenses recorded for the period, excluding voided entries.'],
+          ['After costs', 'Gross revenue minus recorded costs. Cash received can differ. If either period shows a loss, the change is shown in pesos.'],
         ],
       },
     ],
@@ -474,6 +478,8 @@ export const helpTopics: HelpTopic[] = [
           'Press Ctrl+K (⌘K on a Mac), or choose Search.',
           'Type part of a client, package, expense, ID or page name, then press Enter.',
           'With nothing typed, it lists what you opened recently.',
+          'If a group could not be searched, you can still open other matches. Choose Retry to check the missing records.',
+          'Press Escape to return to the field you were using before you opened Search.',
         ],
       },
       {
@@ -543,11 +549,11 @@ export const helpTopics: HelpTopic[] = [
         kind: 'terms',
         items: [
           ['Revenue', 'Gross booking revenue, without voided, cancelled or rebooked bookings.'],
-          ['Booked value', 'The value of bookings not yet fully paid. Part-payments are not recorded, so it is not the balance owed.'],
+          ['Booked value', 'The full price of the bookings shown. For payment follow-up, check receipts to find the balance because partial amounts are not tracked.'],
           ['Revenue after costs', 'Revenue less recorded expenses. Not accounting profit.'],
           ['By booking date', 'Counted in the month the booking was made, not the month of travel.'],
           ['Likely range', 'The forecast’s 80% range: the real figure should land inside it in about 8 months out of 10.'],
-          ['Average miss', 'How far the forecast’s fitted values were from recorded months, on average.'],
+          ['Average error', 'On Home, the average size of errors in tests on previously unseen months. Fit on recorded months measures how closely the model matched the records it learned from.'],
           ['Cancelled and Rebooked', 'Plans changed. Kept on record, but left out of every total and the forecast.'],
           ['Voided', 'A mistake. Kept with its history, but left out of every total and the forecast.'],
           ['Pending', 'For a payment, nothing paid yet; for an expense, still owed; for a booking, not yet reserved or confirmed.'],

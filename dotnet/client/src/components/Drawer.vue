@@ -79,7 +79,7 @@ const confirming = ref(false);
 const leaveTo = ref<string | null>(null);
 let leaving = false;
 
-useModalFocus(panel, () => props.open);
+useModalFocus(panel, () => props.open, () => confirming.value ? keepEditing() : requestClose());
 
 async function ask() {
   confirming.value = true;
@@ -131,16 +131,6 @@ onBeforeRouteLeave((to) => {
   return false;
 });
 
-function onKeydown(event: KeyboardEvent) {
-  if (event.key !== 'Escape' || !props.open) return;
-  // A lightbox or menu opened from inside the panel closes first.
-  if (event.defaultPrevented) return;
-  // Closing a form can bring back the panel it was opened from; one Esc must not close that too.
-  event.preventDefault();
-  if (confirming.value) keepEditing();
-  else requestClose();
-}
-
 function onBeforeUnload(event: BeforeUnloadEvent) {
   if (!props.open || !props.dirty) return;
   event.preventDefault();
@@ -148,11 +138,9 @@ function onBeforeUnload(event: BeforeUnloadEvent) {
 }
 
 onMounted(() => {
-  document.addEventListener('keydown', onKeydown);
   window.addEventListener('beforeunload', onBeforeUnload);
 });
 onBeforeUnmount(() => {
-  document.removeEventListener('keydown', onKeydown);
   window.removeEventListener('beforeunload', onBeforeUnload);
 });
 

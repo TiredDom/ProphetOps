@@ -35,11 +35,17 @@
       <div class="detail-summary">
         <dl class="detail-cells">
           <div class="detail-cell">
-            <dt>Revenue</dt>
+            <dt>Booked value</dt>
             <dd class="detail-cell-value">
               <span :class="{ struck: !isCounted(booking) }">{{ peso(booking.grossRevenue) }}</span>
             </dd>
-            <dd class="detail-cell-note">{{ count(booking.y) }} {{ booking.y === 1 ? 'passenger' : 'passengers' }}</dd>
+            <dd class="detail-cell-note">
+              {{ count(booking.y) }}
+              <template v-if="booking.packageId && isCounted(booking) && ['Pending', 'Reserved'].includes(booking.bookingStatus)">
+                {{ booking.y === 1 ? 'seat' : 'seats' }} on hold
+              </template>
+              <template v-else>{{ booking.y === 1 ? 'passenger' : 'passengers' }}</template>
+            </dd>
           </div>
           <div class="detail-cell">
             <dt>Payment</dt>
@@ -53,7 +59,9 @@
         </div>
       </div>
 
-      <div v-if="isCounted(booking) && (canMarkPaid || next || canChangePlans)" class="detail-actions" role="group" aria-label="Quick updates">
+      <p v-if="booking.paymentStatus === 'Partially Paid'" class="detail-note">Partial amounts aren’t tracked. Check receipts for the balance.</p>
+
+      <div v-if="!asking && isCounted(booking) && (canMarkPaid || next || canChangePlans)" ref="quickActions" class="detail-actions" role="group" aria-label="Quick updates">
         <button
           v-if="canMarkPaid"
           class="secondary-button compact-button"
@@ -75,10 +83,14 @@
           <UiIcon name="check" />
           {{ busy === 'advance' ? 'Saving…' : next.label }}
         </button>
-        <!-- Plans that change are seldom, so rebooking and cancelling share the menu at the row's end. -->
-        <ActionMenu v-if="canChangePlans" compact label="Rebook or cancel" :items="planItems" />
+        <!-- Keep the two changes of plan together and name them on the trigger. -->
+        <ActionMenu v-if="canChangePlans" label="Rebook or cancel" :items="planItems" />
         <p v-if="block" id="complete-note" class="detail-note">
-          {{ blockNote }}
+          <template v-if="block === 'no-date'">
+            <button type="button" class="table-link" :disabled="busy !== ''" @click="emit('add-travel-date')">Add the travel date</button>
+            before completing this booking.
+          </template>
+          <template v-else>{{ blockNote }}</template>
         </p>
       </div>
 
@@ -93,7 +105,6 @@
         :today="today"
         :busy="busy === 'close'"
         :error="closeError"
-        @back="asking = ''"
         @cancel="(reason) => emit('cancel-booking', reason)"
         @rebook="(plan) => emit('rebook', plan)"
       />
@@ -144,15 +155,26 @@
     </div>
 
     <template v-if="booking" #footer>
-      <template v-if="booking.voided">
+      <template v-if="(asking === 'cancel' || asking === 'rebook') && isCounted(booking)">
+        <button class="secondary-button" type="button" :disabled="busy !== ''" @click="keepPlans">Keep as is</button>
+        <button
+          :class="asking === 'rebook' ? 'primary-button' : 'danger-button'"
+          type="submit"
+          form="booking-plan"
+          :disabled="busy !== ''"
+        >
+          {{ busy === 'close' ? 'Saving…' : asking === 'rebook' ? 'Rebook' : 'Cancel booking' }}
+        </button>
+      </template>
+      <template v-else-if="booking.voided">
         <span class="footer-spacer"></span>
         <button v-if="canManage" class="primary-button" type="button" :disabled="busy !== ''" @click="emit('restore')">
           <UiIcon name="restore" />
           {{ busy === 'restore' ? 'Restoring…' : 'Restore booking' }}
         </button>
       </template>
-      <template v-else>
-        <button v-if="canManage" class="danger-outline-button" type="button" :disabled="busy !== '' || asking === 'void'" @click="asking = 'void'">
+      <template v-else-if="!asking">
+        <button v-if="canManage" class="danger-outline-button" type="button" :disabled="busy !== ''" @click="asking = 'void'">
           <UiIcon name="void" />
           Void booking
         </button>
@@ -175,7 +197,7 @@ export type BookingBusy = '' | 'paid' | 'advance' | 'close' | 'reopen' | 'refund
 </script>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 import type { Booking, PackageOption } from '../api';
 import { completeBlock, isCounted, nextStep } from '../bookingFlow';
 import { count, peso, stateLabel } from '../format';
@@ -208,6 +230,7 @@ const props = withDefaults(
 const emit = defineEmits<{
   close: [];
   edit: [];
+  'add-travel-date': [];
   'mark-paid': [];
   advance: [];
   open: [string];
@@ -220,6 +243,13 @@ const emit = defineEmits<{
 }>();
 
 const asking = ref<'' | 'cancel' | 'rebook' | 'void'>('');
+const quickActions = ref<HTMLElement | null>(null);
+
+async function keepPlans() {
+  asking.value = '';
+  await nextTick();
+  quickActions.value?.querySelector<HTMLButtonElement>('[aria-haspopup="menu"]')?.focus();
+}
 
 /** The code, then the trip: the heading is the client's name. */
 const subtitle = computed(() => {
@@ -240,14 +270,13 @@ const canRefund = computed(
 const next = computed(() => (props.booking ? nextStep(props.booking) : null));
 const block = computed(() => (props.booking ? completeBlock(props.booking, props.today) : ''));
 const blockNote = computed(() => {
-  if (block.value === 'no-date') return 'Add the travel date to complete this booking.';
   if (block.value === 'unpaid') return 'It can be completed once it is fully paid.';
   return `It can be completed from ${formatDate(props.booking?.travelDate ?? '')}, the travel date.`;
 });
 
 // A different booking, or the panel reopening, starts without a half-finished question.
 watch(
-  () => [props.open, props.booking?.id],
+  () => [props.open, props.booking?.id, props.booking?.closed, props.booking?.voided],
   () => {
     asking.value = '';
   },
@@ -259,6 +288,31 @@ function badge(value: string): string {
 </script>
 
 <style scoped>
+@media (max-width: 400px) {
+  .detail-actions > button {
+    flex: 1 1 auto;
+    padding-inline: 8px;
+  }
+
+  .detail-actions > button .ui-icon {
+    display: none;
+  }
+}
+
+@media (max-width: 359px) {
+  .detail-cell {
+    padding-inline: 10px;
+  }
+
+  .detail-cell-value {
+    font-size: var(--text-md);
+  }
+
+  .detail-cell-value .record-badge {
+    white-space: normal;
+  }
+}
+
 .detail-closed {
   display: grid;
   gap: 4px;

@@ -190,7 +190,9 @@ test('Bookings, Packages and Expenses lists', async (t) => {
 
     assert.equal(await page.locator('.records-table .record-row').count(), 4, 'Four active bookings listed');
     const before = await stats(page);
-    assert.ok(before.includes('Revenue ₱480,000 4 bookings'), 'Revenue is gross revenue without the voided booking: ' + before);
+    assert.ok(before.includes('Booked revenue ₱480,000 4 bookings'), 'Revenue is gross revenue without the voided booking: ' + before);
+    assert.match(before, /Payment follow-up 2 bookings ₱130,000 in booked value Partial amounts aren’t tracked/);
+    assert.ok(await page.getByRole('button', { name: /Bravo Travel, BKG-1002, booking confirmed, payment pending/i }).isVisible());
 
     // Voided bookings are listed from the options menu.
     await page.getByRole('button', { name: 'List options', exact: true }).click();
@@ -198,7 +200,7 @@ test('Bookings, Packages and Expenses lists', async (t) => {
     await page.waitForURL(/voided=1/);
     assert.equal(await page.locator('.records-table .record-row').count(), 5, 'The voided booking is listed on request');
     const after = await stats(page);
-    assert.ok(after.includes('Revenue ₱480,000 4 bookings'), 'Listing a voided booking does not count it: ' + after);
+    assert.ok(after.includes('Booked revenue ₱480,000 4 bookings'), 'Listing a voided booking does not count it: ' + after);
     assert.ok(after.includes('1 not counted'), after);
     await page.close();
   });
@@ -264,7 +266,7 @@ test('Bookings, Packages and Expenses lists', async (t) => {
     await page.waitForSelector('.records-table');
 
     assert.deepEqual(await page.locator('.records-table .row-open').allInnerTexts(), ['Bravo Travel']);
-    const unpaid = page.locator('.ledger-stat', { hasText: 'Unpaid bookings' });
+    const unpaid = page.locator('.ledger-stat', { hasText: 'Payment follow-up' });
     assert.ok(await unpaid.evaluate((el) => el.classList.contains('is-active')), 'The unpaid tile shows its filter is on');
     assert.ok(await unpaid.getByRole('button', { name: 'Show all' }).isVisible());
     assert.equal(await page.locator('.period-select select').inputValue(), 'month');
@@ -373,6 +375,26 @@ test('Bookings, Packages and Expenses lists', async (t) => {
 
       await page.goto(`${BASE_URL}/bookings`);
       await page.waitForSelector('.record-item');
+      const steps = page.locator('.ledger-split .split-card');
+      assert.deepEqual(await steps.locator('.split-name').allInnerTexts(), ['Pending', 'Reserved', 'Confirmed', 'Completed']);
+      const stageBounds = await edges(page.locator('.ledger-split'));
+      for (const step of await steps.all()) {
+        const box = await edges(step);
+        assert.ok(box.left >= stageBounds.left && box.right <= stageBounds.right, `Stage fits without scrolling at ${width}px`);
+      }
+      const reserved = page.getByRole('button', { name: /Charlie Group.*Booking reserved.*Payment partially paid/ });
+      assert.ok(await reserved.isVisible());
+      assert.ok(await page.getByRole('button', { name: /Bravo Travel.*Booking confirmed.*Payment pending/ }).isVisible());
+      await reserved.click();
+      const detail = page.getByRole('dialog', { name: 'Booking BKG-1003' });
+      await detail.waitFor();
+      assert.match(await detail.innerText(), /Partial amounts aren’t tracked/);
+      if (width === 320) {
+        assert.equal(await detail.locator('[aria-current="step"]:visible').innerText(), 'Step 2 of 4 · Reserved');
+        assert.ok(await detail.locator('.steps').isHidden());
+      }
+      await page.keyboard.press('Escape');
+      await detail.waitFor({ state: 'detached' });
       await page.getByRole('button', { name: 'List options', exact: true }).click();
       const menu = page.getByRole('menu');
       await menu.waitFor();
@@ -471,6 +493,17 @@ test('Bookings, Packages and Expenses lists', async (t) => {
     await phone.close();
   });
 
+  await t.test('8a. A long list of bookings shows the latest month immediately', async () => {
+    const page = await browser.newPage({ viewport: { width: 1024, height: 720 } });
+    await routeRecords(page);
+    const older = Array.from({ length: 14 }, (_, i) => booking(`BKG-${i}`, '2026-07-02', 'Older group', 'Paid', 5000, 1));
+    await page.route('**/api/bookings', (r) => r.fulfill({ json: { bookings: [...bookings, ...older], packages } }));
+    await page.goto(`${BASE_URL}/bookings`);
+    await page.locator('.records-table').waitFor();
+    assert.deepEqual(await page.locator('.records-table .row-open').allInnerTexts(), ['Bravo Travel', 'Alpha Tours']);
+    await page.close();
+  });
+
   await t.test('9. Expenses months fold to one line with a labelled total, and a short list starts open', async () => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     await routeRecords(page);
@@ -504,7 +537,7 @@ test('Bookings, Packages and Expenses lists', async (t) => {
     await page.close();
   });
 
-  await t.test('9b. A long history starts folded, a year of months at a time, and a search opens what it finds', async () => {
+  await t.test('9b. A long expense history opens the newest month, lists a year at a time and opens search results', async () => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     await routeRecords(page);
     await page.route('**/api/expenses', (route) =>
@@ -514,7 +547,11 @@ test('Bookings, Packages and Expenses lists', async (t) => {
     await page.waitForSelector('.records-table');
     const bars = page.locator('.records-table tr.month-bar-row');
     assert.equal(await bars.count(), 12, 'A year of months first');
-    assert.equal(await page.locator('.records-table .record-row').count(), 0, 'Every month starts folded');
+    const rows = page.locator('.records-table .record-row');
+    assert.equal(await rows.count(), 1, 'Only the first month starts open');
+    assert.match(await rows.innerText(), /EXP-113/, 'The newest expense is visible');
+    await bars.first().click();
+    assert.equal(await rows.count(), 0, 'The first month can still be folded');
     assert.ok((await page.locator('.list-footer').innerText()).includes('Showing 12 of 14 months'));
     await page.locator('.list-footer').getByRole('button', { name: 'Show all' }).click();
     assert.equal(await bars.count(), 14);

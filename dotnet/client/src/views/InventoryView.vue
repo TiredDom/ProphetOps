@@ -359,13 +359,8 @@
 
       <OutlookStrip
         v-if="!loading && packages.length"
-        :open-slots="allOpenSlots"
-        :short-count="demandReady ? shortPackages.length : null"
-        :short-pending="!outlookSettled"
-        :likely-count="likelyCount"
-        :short-active="shortOnly"
-        :short-by="shortBy"
-        @toggle-short="filters.demand = shortOnly ? '' : 'short'"
+        :months="outlook?.months ?? []"
+        :pending-outlook="!outlookSettled"
       />
 
       <div v-if="loading" class="content-panel">
@@ -414,7 +409,7 @@
         <div class="ledger-summary">
           <div class="ledger-stats is-thirds" aria-live="polite">
             <div class="ledger-stat" :class="showDemandTile ? 'is-wide' : 'is-full'">
-              <span class="ledger-stat-label">Open slots</span>
+              <span class="ledger-stat-label">Open slots today</span>
               <strong class="ledger-stat-figure">{{ count(openSlots) }}</strong>
               <span class="ledger-stat-note ledger-stat-parts">
                 <span>{{ countLabel(filtered.length) }}</span><span class="ledger-stat-sep">·</span><span>{{ count(soldSlots) }} sold</span>
@@ -446,6 +441,7 @@
                   v-else-if="demandReady && shortInView.length"
                   class="ledger-chip is-accent"
                   type="button"
+                  :aria-label="`Show ${shortInView.length === 1 ? 'it' : 'them'} · ${countLabel(shortInView.length)} that may run short by ${shortBy}`"
                   @click="filters.demand = 'short'"
                 >
                   <UiIcon name="forecast" />Show {{ shortInView.length === 1 ? 'it' : 'them' }}
@@ -472,7 +468,7 @@
                     <span class="record-item-title">{{ p.packageName }}</span>
                     <span class="record-item-figure">{{ peso(p.basePrice) }}</span>
                   </span>
-                  <span class="record-item-sub">{{ placeLabel(p) }}</span>
+                  <span class="record-item-sub">{{ placeLabel(p) }} · {{ p.id }}</span>
                   <span class="slot-line">
                     <span class="slot-meter" aria-hidden="true">
                       <span class="slot-sold" :style="{ width: share(p, p.soldCount) }"></span>
@@ -482,7 +478,7 @@
                   <span class="record-item-meta">
                     <span>
                       <span class="slots-left" :class="tone(p)">{{ slotsLeft(p) }}</span>
-                      · {{ count(p.soldCount) }} sold · {{ p.id }}
+                      today · {{ count(p.soldCount) }} sold<template v-if="p.reservedCount"> · {{ count(p.reservedCount) }} on hold</template>
                     </span>
                     <span class="record-badge" :class="badge(p.status)">{{ stateLabel(p.status) }}</span>
                   </span>
@@ -502,7 +498,7 @@
                   <th scope="col">Destination</th>
                   <SortHeader label="Price" field="price" align="right" :sort="filters.sort" @sort="sortBy" />
                   <SortHeader label="Slots" field="slots" :sort="filters.sort" @sort="sortBy" />
-                  <th scope="col">Status</th>
+                  <th scope="col">Stock today</th>
                 </tr>
               </thead>
               <tbody>
@@ -761,7 +757,7 @@ async function undoAlerts(before: SlotAlerts) {
 const outlook = ref<PackageOutlook | null>(null);
 let outlookRequest = 0;
 
-const demandReady = computed(() => outlook.value?.ok === true);
+const demandReady = computed(() => !!outlook.value?.ok && !!outlook.value.months?.length);
 const demandByCode = computed(() => new Map((outlook.value?.packages ?? []).map((d) => [d.code, d])));
 const shortBy = computed(() => {
   const months = outlook.value?.months ?? [];
@@ -781,13 +777,11 @@ function mayRunShort(p: PackageRow): boolean {
 // packages, shows once someone asks for the packages that may run short.
 function shortFlag(p: PackageRow): string {
   const status = demandOf(p)?.status;
-  if (status === 'likely-short') return 'Likely to run short';
-  if (status === 'could-short' && shortOnly.value) return 'Could run short';
+  if (status === 'likely-short') return `Likely to run short by ${shortBy.value}`;
+  if (status === 'could-short' && shortOnly.value) return `Could run short by ${shortBy.value}`;
   return '';
 }
 
-const shortPackages = computed(() => packages.value.filter(mayRunShort));
-const likelyCount = computed(() => shortPackages.value.filter((p) => demandOf(p)?.status === 'likely-short').length);
 const shortOnly = computed(() => filters.demand === 'short' && demandReady.value);
 
 // The forecast tile holds its place while the first answer is on its way, so the figures do not
@@ -848,7 +842,6 @@ const sorted = computed(() => {
 const { visible: visiblePackages, total, shown, loadMore, showAll } = usePaged(sorted, PAGE);
 
 const openSlots = computed(() => filtered.value.reduce((sum, p) => sum + p.availableSlots, 0));
-const allOpenSlots = computed(() => packages.value.reduce((sum, p) => sum + p.availableSlots, 0));
 const soldSlots = computed(() => filtered.value.reduce((sum, p) => sum + p.soldCount, 0));
 const anyPhotos = computed(() => visiblePackages.value.some((p) => p.imageUrl));
 
@@ -1652,6 +1645,7 @@ watch(() => route.query.open, (value) => {
 
 .slot-text {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   gap: 6px;
   margin-top: 6px;
@@ -1685,7 +1679,8 @@ watch(() => route.query.open, (value) => {
   color: var(--color-model-ink);
   font-size: 12.5px;
   font-weight: 500;
-  white-space: nowrap;
+  max-width: 24ch;
+  line-height: 1.35;
 }
 
 .demand-flag :deep(svg) {
@@ -1695,7 +1690,12 @@ watch(() => route.query.open, (value) => {
 }
 
 .record-item .demand-flag {
+  max-width: none;
   margin-top: 1px;
+}
+
+.record-item .record-item-meta > span:first-child {
+  white-space: normal;
 }
 
 .slot-line {

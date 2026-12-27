@@ -115,6 +115,7 @@
     /* Borders — cool hairlines */
     --color-border: #DCE1EA;
     --color-border-strong: #C4CCDA;
+    --color-control-border: #79879F;
     --color-border-subtle: #E7EBF2;
 
     /* Elevation — flat by default; overlays only */
@@ -1838,7 +1839,7 @@ th.num .sort-button {
     align-self: center;
     width: 22px;
     height: 22px;
-    border: 1.5px solid var(--color-border-strong);
+    border: 1.5px solid var(--color-control-border);
     border-radius: var(--radius-sm);
     background: var(--color-surface);
     color: #FFFFFF;
@@ -1931,7 +1932,7 @@ th.num .sort-button {
     place-items: center;
     width: 38px;
     height: 38px;
-    border: 1px solid var(--color-border-strong);
+    border: 1px solid var(--color-control-border);
     border-radius: var(--radius-md);
     background: var(--color-surface);
     color: var(--color-text-secondary);
@@ -2361,8 +2362,7 @@ th.num .sort-button {
     }
 }
 
-/* Narrow: the figures keep their row, each action moves under its note, and the cards become one
-   sideways row that scrolls inside the block. */
+/* Keep every booking step and spending category visible without a horizontal swipe. */
 @container ledger-summary (max-width: 599px) {
     .ledger-stat {
         grid-template-columns: minmax(0, 1fr);
@@ -2443,21 +2443,37 @@ th.num .sort-button {
     }
 
     .ledger-split {
-        display: flex;
-        overflow-x: auto;
-        padding-right: 28px;
-        scrollbar-width: none;
-        -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
-        mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
-    }
-
-    .ledger-split::-webkit-scrollbar {
-        display: none;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 
     .split-card {
-        flex: 0 0 172px;
+        grid-template-columns: minmax(0, 1fr) auto;
+        grid-template-areas: "name share" "amount track";
+        padding: 8px 10px;
+        gap: 3px 6px;
+        min-height: 56px;
     }
+
+    .split-card:nth-child(odd) {
+        border-left: 0;
+    }
+
+    .split-card:nth-child(n+3) {
+        border-top: 1px solid var(--color-border);
+    }
+
+    .split-track { width: min(10cqi, 54px); }
+    .split-amount { font-size: var(--text-base); }
+    .split-name { white-space: normal; overflow-wrap: anywhere; }
+}
+
+@container ledger-summary (max-width: 319px) {
+    .split-card {
+        grid-template-areas: "name name" "amount share";
+        padding-inline: 8px;
+    }
+    .split-track { display: none; }
+    .split-amount { font-size: var(--text-sm); }
 }
 
 /* The narrowest: one tile above the other, each with its action back beside its name. */
@@ -3219,7 +3235,7 @@ select,
 textarea {
     min-height: 38px;
     padding: 8px 10px;
-    border: 1px solid var(--color-border-strong);
+    border: 1px solid var(--color-control-border);
     border-radius: var(--radius-md);
     background: var(--color-surface);
     color: var(--color-text-primary);
@@ -3237,7 +3253,7 @@ input[type='date']:hover,
 input[type='search']:hover,
 select:hover,
 textarea:hover {
-    border-color: var(--color-text-faint);
+    border-color: var(--color-text-secondary);
 }
 
 input:disabled,
@@ -3549,54 +3565,42 @@ meter::-webkit-meter-even-less-good-value {
 }
 
 /* ============================================================
-   Login — split identity panel
+   Login — shared mark and private sign-in
    ============================================================ */
 
 .login-shell {
-    min-height: 100vh;
     display: grid;
-    grid-template-columns: minmax(340px, 42%) minmax(0, 1fr);
+    place-items: center;
+    min-height: 100vh;
+    min-height: 100dvh;
+    padding: 28px 16px;
     background: var(--color-bg);
 }
 
-.login-aside {
-    background: var(--color-shell);
-    color: var(--color-shell-text);
-    padding: 48px 52px;
-    display: flex;
-    flex-direction: column;
-    justify-content: space-between;
-    gap: 40px;
-}
-
-.login-aside-brand .brand-name {
-    font-size: 26px;
-}
-
-.login-aside-brand {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-}
-
-.login-aside-foot {
-    color: var(--color-shell-muted);
-    font-size: 12px;
-    letter-spacing: 0.03em;
-}
-
 .login-main {
-    display: grid;
-    place-items: center;
-    padding: 48px 32px;
+    width: min(100%, 432px);
+    overflow: hidden;
+    border-radius: 12px;
+    background: var(--color-surface);
+    box-shadow: 0 12px 36px rgba(14, 34, 71, 0.10);
+}
+
+.login-brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 22px 32px;
+    background: var(--color-shell);
+}
+
+.login-brand .brand-name {
+    font-size: var(--text-xl);
 }
 
 .login-card {
-    width: 100%;
-    max-width: 360px;
-    display: flex;
-    flex-direction: column;
-    gap: 26px;
+    display: grid;
+    gap: 22px;
+    padding: 28px 32px;
 }
 
 .login-copy h1 {
@@ -3631,8 +3635,8 @@ meter::-webkit-meter-even-less-good-value {
 
 .account-input .password-toggle {
     position: absolute;
-    right: 5px;
-    height: 32px;
+    right: 2px;
+    height: 40px;
     padding: 0 10px;
     border: none;
     border-radius: var(--radius-sm);
@@ -3656,12 +3660,16 @@ meter::-webkit-meter-even-less-good-value {
 }
 
 .login-form .account-input input {
+    min-height: 44px;
+}
+
+.login-form .account-input #password {
     padding-right: 68px;
 }
 
 .login-submit {
     width: 100%;
-    min-height: 40px;
+    min-height: 44px;
 }
 
 .login-security-note {
@@ -3719,30 +3727,11 @@ input[type='checkbox']:focus-visible {
         min-width: 720px;
     }
 
-    .login-shell {
-        grid-template-columns: minmax(0, 1fr);
-        align-content: start;
-    }
+}
 
-    .login-aside {
-        min-height: 100px;
-        padding: 24px;
-        gap: 0;
-        justify-content: center;
-    }
-
-    .login-aside-foot {
-        display: none;
-    }
-
-    .login-main {
-        padding: 44px 24px 56px;
-        place-items: start center;
-    }
-
-    .login-card {
-        max-width: 400px;
-    }
+@media (max-width: 480px) {
+    .login-brand { padding: 18px 20px; }
+    .login-card { padding: 22px 20px; gap: 18px; }
 }
 
 @media (max-width: 760px) {

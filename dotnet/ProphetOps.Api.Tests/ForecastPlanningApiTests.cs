@@ -136,6 +136,32 @@ public class ForecastPlanningApiTests
         Assert.Equal(months.Sum(m => m.GetProperty("afterCosts").GetDouble()), total.GetProperty("afterCosts").GetDouble());
     }
 
+    [Theory]
+    [InlineData("0.75", 0.25)]
+    [InlineData("1", 0)]
+    [InlineData("1.2", -0.2)]
+    [InlineData("2", -1)]
+    public async Task After_cost_ranges_stay_ordered_even_when_spending_exceeds_revenue(string share, double margin)
+    {
+        using var factory = new ApiFactory();
+        using var client = await AuthenticatedClient.Login(factory);
+        var body = await Body(await client.GetAsync($"/api/forecast/scenario?share={share}"));
+        var months = body.GetProperty("months").EnumerateArray().ToArray();
+        Assert.Equal(6, months.Length);
+        Assert.Contains(months, m => m.GetProperty("revenueLower").GetDouble() < m.GetProperty("revenueUpper").GetDouble());
+        foreach (var m in months)
+        {
+            var low = m.GetProperty("revenueLower").GetDouble() * margin;
+            var high = m.GetProperty("revenueUpper").GetDouble() * margin;
+            // The API rounds the revenue and the net amounts separately.
+            Assert.InRange(Math.Abs(m.GetProperty("afterCostsLower").GetDouble() - Math.Min(low, high)), 0, 1);
+            Assert.InRange(Math.Abs(m.GetProperty("afterCostsUpper").GetDouble() - Math.Max(low, high)), 0, 1);
+        }
+        foreach (var row in months.Append(body.GetProperty("total")))
+            Assert.InRange(row.GetProperty("afterCosts").GetDouble(),
+                row.GetProperty("afterCostsLower").GetDouble(), row.GetProperty("afterCostsUpper").GetDouble());
+    }
+
     [Fact]
     public async Task A_share_given_by_the_owner_replaces_the_recorded_one()
     {

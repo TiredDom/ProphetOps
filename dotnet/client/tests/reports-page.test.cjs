@@ -105,10 +105,9 @@ test('Reports', async (t) => {
     assert.ok(revenueRow.includes('₱5,100') && revenueRow.includes('₱3,500') && revenueRow.includes('+45.7%'), revenueRow);
     const findings = (await page.getByRole('list', { name: 'In short' }).locator('li').allInnerTexts()).map(squash);
     assert.deepEqual(findings, [
-      'Revenue came to ₱5,100, 45.7% more than the same days last year.',
-      'After costs, ₱4,400 was left, 41.9% more than the same days last year. February 2026 ended with costs above revenue.',
-      'Revenue was highest in March 2026, at ₱3,600.',
+      'Costs exceeded revenue by ₱600 in February 2026.',
       'All revenue came from Boracay Group Package.',
+      'Revenue was highest in March 2026, at ₱3,600.',
     ]);
 
     // A month that lost money reads with the sign before the peso.
@@ -299,7 +298,7 @@ test('Reports', async (t) => {
     await page.waitForSelector('.band-tile');
 
     const tiles = page.locator('.band-tile');
-    assert.deepEqual(await tiles.locator('.tile-label').allInnerTexts(), ['Revenue', 'Costs', 'Left after costs', 'Bookings', 'Passengers']);
+    assert.deepEqual(await tiles.locator('.tile-label').allInnerTexts(), ['Gross revenue', 'Recorded costs', 'After costs', 'Bookings', 'Passengers']);
     assert.deepEqual(await tiles.locator('.tile-value .figure-full').allInnerTexts(), ['₱5,100', '₱700', '₱4,400', '4', '8']);
 
     // More revenue is good, but more costs are not.
@@ -315,9 +314,36 @@ test('Reports', async (t) => {
     assert.equal(await band.locator('.period-select').count(), 1);
 
     // Each finding has its own marker.
-    assert.equal(await page.locator('.report-findings li .finding-mark').count(), 4);
+    assert.equal(await page.locator('.report-findings li .finding-mark').count(), 3);
+    assert.match(await band.locator('.band-basis').innerText(), /full booking values/);
+    assert.equal(await page.locator('.report-findings li.bad').count(), 1);
     const size = await page.locator('.report-findings li').first().evaluate((el) => getComputedStyle(el).fontSize);
     assert.equal(size, '16px');
+    await page.close();
+  });
+
+  await t.test('9b. Loss comparisons use a peso difference even when the earlier result was zero', async () => {
+    const page = await browser.newPage({ viewport: { width: 320, height: 760 } });
+    await route(page);
+    for (const [previous, current, change, mood] of [
+      [-1200, 4400, '+₱5,600', 'good'],
+      [4400, -1200, '−₱5,600', 'bad'],
+      [0, -1200, '−₱1,200', 'bad'],
+      [-1200, -200, '+₱1,000', 'good'],
+    ]) {
+      const body = report('2026-01-01', '2026-12-31', '2026-10-13');
+      body.previous.profit = previous;
+      body.previous.costs = body.previous.revenue - previous;
+      body.profit = current;
+      body.costs = body.revenue - current;
+      await page.route('**/api/reports**', r => r.fulfill({ json: body }), { times: 1 });
+      await page.goto(BASE_URL + '/reports');
+      const tile = page.locator('.tile-left .tile-change');
+      assert.equal(squash(await tile.innerText()), change);
+      assert.ok(await tile.evaluate((el, expected) => el.classList.contains(expected), 'mood-' + mood));
+      assert.equal(squash(await page.locator('.statement-table tr.is-total .change-inline .change').innerText()), change);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+    }
     await page.close();
   });
 
@@ -376,6 +402,7 @@ test('Reports', async (t) => {
       if (from && to && !wholeMonths) {
         const start = Date.parse(`${from}T00:00:00Z`);
         const days = (Date.parse(`${to}T00:00:00Z`) - start) / day + 1;
+        body.monthly = [{ ...body.monthly[0], month: from.slice(0, 7), revenue: body.revenue, costs: body.costs, afterCosts: body.profit }];
         body.previous = { ...body.previous, from: iso(start - days * day), to: iso(start - day) };
       }
       body.records = { first: '2025-03-04', last: '2026-10-10' };

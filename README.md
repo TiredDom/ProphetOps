@@ -15,31 +15,37 @@ Windows build for an office machine remains available as the legacy/local path.
 
 | Page | Purpose |
 | --- | --- |
-| **Home** | The Holt-Winters forecast with its 80% range, suggestions drawn from it, the forecast in plain words, this month so far, what needs attention, and recent activity |
-| **Bookings** | Ready-made package bookings and tailored quotations, moved along Pending, Reserved, Confirmed and Completed, or cancelled or rebooked with a reason |
-| **Packages** | Travel packages with prices, photos and slots (open / sold / on hold), and each package's expected demand against its open slots |
-| **Expenses** | Operating costs by category, optionally tied to a package, with spending suggestions and a cost scenario on the revenue forecast |
+| **Home** | Forecast dates, total booking revenue for six months, peak month and amount, and the peak month’s 80% range. The header links to unpaid bookings and packages low on slots. |
+| **Bookings** | Ready-made and tailored trips with separate booking stages and payment statuses, seat holds, payment follow-up, cancellations and rebooking |
+| **Packages** | Prices, photos and current seats (open, sold or on hold), plus expected passenger demand against available slots over the next three months |
+| **Expenses** | Costs by category and package, an adjustable estimate of revenue after costs and monthly spending comparisons with the previous year |
 | **Reports** | Revenue, costs and revenue after costs for any period, compared like for like with the period before, broken down by package, destination, spending category and payment |
 | **Team & access** | Accounts and role assignment (Owner only) |
 
-Bookings, packages and expenses all feed the reports and the forecast, so the numbers a
-manager reads come from the same records the staff enter. ProphetOps can also be
-installed on a phone or computer from the browser. It stays online-only: records and
-forecasts always come from the server.
+Booking records drive the forecast. Reports compare booked revenue with recorded expenses.
+Payment follow-up shows the full booked value of pending and partially paid bookings.
+ProphetOps tracks payment status only, so staff need receipts to determine the balance.
+The browser can install ProphetOps on a phone or computer. Records and forecasts require
+a connection to the server.
 
 ### Forecasting
 
 The analytical core is an in-house implementation of **Holt-Winters additive triple
 exponential smoothing**, which separates a monthly series into level, trend and
 seasonality. Its three smoothing constants are tuned by grid search against a held-out
-window, and each forecast is compared with naive and seasonal-naive baselines. It can
-forecast booking revenue (the main measure), bookings or passengers, six months ahead,
-each month with an 80% prediction range.
+window, and each forecast is compared with naive and seasonal-naive baselines. The
+forecasting service projects booking revenue, booking counts and passenger counts six
+months ahead, each with an 80% prediction range. **Home** shows the revenue forecast.
+**Bookings** compares this month's figures with expected bookings and revenue.
+**Packages** uses the passenger forecast to help managers review capacity.
 
 - **Accuracy on unseen months:** a rolling-origin test reruns the forecast from each past
   month using only the months before it, and compares every forecast with what was then
-  recorded and with repeating the same month last year. Results can be downloaded as
-  CSV, and `ProphetOps.Evaluation` runs the same test offline on a CSV of monthly totals.
+  recorded and with repeating the same month last year. Below the chart on Home, compare
+  both average errors. Choose **View test** for results by forecast horizon or the CSV.
+  `ProphetOps.Evaluation` runs the same test offline on a CSV of monthly totals.
+- The link beside **Decisions to review** below the Home chart opens spending from the
+  same month a year before the forecast peak.
 - **Decision aids built on the forecast:** a cost scenario (what the coming months could
   leave after costs under a stated spending assumption), each package's expected demand
   against its open slots, and prices to consider. A suggested price only fills in the

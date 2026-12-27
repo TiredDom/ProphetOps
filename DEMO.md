@@ -55,14 +55,14 @@ wrong@example.com / wrongpass
 1. Open `/login`.
 2. Show invalid login rejection.
 3. Log in as Owner.
-4. On **Home**, review the revenue forecast, its 80% range and the suggestions.
-5. Open **Monthly figures and model details** and run the [forecast check](#demand-forecast).
+4. On **Home**, read the forecast period, total booking revenue, peak month and amount, and the 80% range for that month. Point out the unpaid bookings and low-slot links in the header.
+5. Compare the average errors below the chart. Choose **View test** for the [forecast check](#demand-forecast).
 6. In **Bookings**, [add a booking](#booking-add) and mark it as reserved.
 7. Rebook it for a later date, then confirm the replacement.
-8. In **Packages**, review **Demand outlook** and **May run short**. Open **Cebu and Bohol Combo** to check its slots and **Expected demand**.
+8. In **Packages**, review **Agency demand** and **May run short**. Open **Cebu and Bohol Combo**. Compare **Stock today** with the three-month **Expected demand** range below the seat bar.
 9. Select **Add package**. Try the [invalid inputs](#invalid-package) before [saving a valid package](#package-add).
-10. In **Expenses**, select **Adjust estimate** above the list. On a phone, select **Show details** first. Change the assumed spending share and show how the amount left after costs changes.
-11. [Add an expense](#expense-add).
+10. In **Expenses**, select **Adjust estimate** above the list. Try a 120% spending share to show the estimated loss, then restore the recorded share. Under **Compare recorded expenses**, show spending for the same month a year earlier.
+11. Choose **Clear filters** to leave the previous year’s records, then [add an expense](#expense-add).
 12. Open **Reports** for the current month.
 13. Open **Team & access** from the account area.
 14. Log out.
@@ -73,7 +73,8 @@ wrong@example.com / wrongpass
 
 ### Booking Add
 
-Select **Add booking** and use **Ready-made package**.
+Select **Add booking** and use **Ready-made package**. A fresh form starts at
+**Choose a package**. Selecting a package fills in its price.
 
 | Field | Value |
 | --- | --- |
@@ -82,12 +83,12 @@ Select **Add booking** and use **Ready-made package**.
 | Passengers | 4 |
 | Client or agency partner | Assurance Travel Group |
 | Package | Cebu and Bohol Combo (PKG-104) |
-| Price | Keep the calculated ₱86,000 (4 × ₱21,500) |
+| Total price | Keep the calculated ₱86,000 (4 × ₱21,500) |
 | Payment status | Pending |
 
 1. Select **Save booking**, then **Open** in the confirmation. The booking starts as **Pending** and holds four seats.
-2. Select **Mark as reserved**. The booking moves to **Reserved**. Payment stays **Pending** and the same four seats remain on hold.
-3. Open the three-dot menu beside the quick updates and choose **Rebook**. Select **Client asked to move**, set **New travel date** one week after the original trip, keep the same package and select **Rebook**.
+2. Select **Mark as reserved**. Close the panel and check the row. The booking is **Reserved**, payment is **Pending** and the same four seats remain on hold. The ₱86,000 counts toward booked value. Check receipts for any payments already made.
+3. Reopen the booking. Choose **Rebook or cancel**, then **Rebook**. Select **Client asked to move**, set **New travel date** one week after the original trip and keep the same package. Select **Rebook** at the bottom to save the change.
 4. The replacement opens with a **Rebooked from** link. Select **Confirm booking** to move its four seats from held to sold. Only the replacement contributes ₱86,000 to revenue. On fresh demo data, PKG-104 has 14 of its original 18 open slots left.
 
 ### Package Add
@@ -126,10 +127,12 @@ Select **Save expense**. The new expense gets the next ID and appears in the lis
 
 ### Demand Forecast
 
-On **Home** as Owner, open **Monthly figures and model details** before adding records.
+On **Home** as Owner, review **Revenue forecast** before adding records.
 
-- Read **In plain words**. On a fresh demo, **Monthly breakdown** shows six months of booking revenue starting this month, with an 80% prediction range.
-- In **Accuracy on months it had not seen**, compare the average miss for Holt-Winters with repeating the same month last year. Report which had the smaller miss or whether they were about equal. These results describe the demonstration records only.
+- Select a point on the dashed line, then use the arrows below the chart. Show how the monthly figure and 80% range change together while the six-month total stays fixed. Beside **Decisions to review**, point out the link to spending from the same month a year before the forecast peak.
+- Below the chart, compare the average error for Holt-Winters with the error from repeating the same month last year. Report which had the smaller error or whether they were about equal. These results describe the demonstration records only.
+- Choose **View test** to open **Accuracy on months it had not seen**. The table shows errors by the number of months ahead. **Download the test as CSV** includes each comparison.
+- In **Monthly figures and model details**, scroll up to **In plain words**. On a fresh demo, **Monthly breakdown** shows six months of booking revenue starting this month, with an 80% prediction range.
 - **Fit on recorded months** measures how closely the model reproduced the months it learned from. The accuracy check above it tests later months that the model had yet to see.
 
 ## Role Restriction Check

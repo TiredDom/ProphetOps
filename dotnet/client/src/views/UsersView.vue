@@ -163,8 +163,13 @@
       </EmptyState>
 
       <section v-else class="content-panel records-panel" aria-label="Team accounts">
-        <div class="records-tools">
-          <SearchField v-model="query" placeholder="Search name, email or access level" />
+        <div ref="searchTools" class="records-tools">
+          <SearchField
+            :model-value="query"
+            :class="{ 'no-matches': noMatches }"
+            placeholder="Search name, email or access level"
+            @update:model-value="setQuery"
+          />
           <ListActions add-label="Add account" @add="openCreate" />
         </div>
 
@@ -172,8 +177,16 @@
           <span class="summary-figure"><strong>{{ users.length }}</strong> {{ users.length === 1 ? 'account' : 'accounts' }}</span>
           <span class="summary-figure"><strong>{{ activeCount }}</strong> can sign in</span>
           <span v-if="suspendedCount" class="summary-figure tone-warning"><strong>{{ suspendedCount }}</strong> suspended</span>
-          <span v-if="query.trim()" class="summary-scope">{{ tableMeta }}</span>
+          <span v-if="term && !noMatches" class="summary-scope" role="status">
+            {{ filteredUsers.length }} of {{ users.length }} shown
+          </span>
         </p>
+
+        <div v-if="noMatches" class="records-empty" role="status">
+          <strong>No team accounts match your search</strong>
+          <span>Try part of a name, email address or access level.</span>
+          <button class="secondary-button" type="button" @click="setQuery('')">Clear search</button>
+        </div>
 
         <!-- People grouped by what they can do -->
         <section v-for="group in groups" :key="group.name" class="access-group" :aria-labelledby="groupId(group.name)">
@@ -204,9 +217,7 @@
               </button>
             </li>
           </ul>
-          <p v-else class="access-group-empty">
-            {{ query.trim() ? 'No one at this level matches the search.' : 'No one has this access yet.' }}
-          </p>
+          <p v-else class="access-group-empty">No one has this access yet.</p>
         </section>
       </section>
     </section>
@@ -244,6 +255,8 @@ const users = ref<UserRow[]>([]);
 const roles = ref<RoleOption[]>([]);
 const loading = ref(true);
 const query = ref('');
+const searchTools = ref<HTMLElement | null>(null);
+const term = computed(() => query.value.trim().toLowerCase());
 const showForm = ref(false);
 const saving = ref(false);
 const formError = ref('');
@@ -262,8 +275,13 @@ const suspendedCount = computed(() => users.value.length - activeCount.value);
 const drawerTitle = computed(() => (isEdit.value ? 'Edit account' : 'New account'));
 const selectedAccess = computed(() => roles.value.find((r) => r.name === form.role)?.access ?? '');
 
+function setQuery(value: string) {
+  query.value = value;
+  if (!value) searchTools.value?.querySelector<HTMLInputElement>('.search-field input')?.focus();
+}
+
 const filteredUsers = computed(() => {
-  const q = query.value.trim().toLowerCase();
+  const q = term.value;
   if (!q) return users.value;
   return users.value.filter(
     (u) =>
@@ -273,19 +291,16 @@ const filteredUsers = computed(() => {
   );
 });
 
-const tableMeta = computed(() => {
-  const total = users.value.length;
-  const shown = filteredUsers.value.length;
-  if (query.value.trim() && shown !== total) return `${shown} of ${total} shown`;
-  return total === 1 ? '1 account' : `${total} accounts`;
-});
+const noMatches = computed(() => term.value !== '' && !filteredUsers.value.length);
 
-// Every access level, in the order the server lists them, with the people who have it.
+// Keep unassigned access levels visible for reference until someone searches.
 const groups = computed(() =>
-  roles.value.map((role) => ({
-    ...role,
-    people: filteredUsers.value.filter((u) => u.role === role.name),
-  })),
+  roles.value
+    .map((role) => ({
+      ...role,
+      people: filteredUsers.value.filter((u) => u.role === role.name),
+    }))
+    .filter((group) => !term.value || group.people.length),
 );
 
 function groupId(name: string): string {
@@ -600,6 +615,11 @@ watch(() => route.query.open, (value) => {
 </script>
 
 <style scoped>
+/* With no results the full-size Clear search button replaces the small icon. */
+.no-matches :deep(.search-field-clear) {
+  display: none;
+}
+
 .drawer-intro {
   margin-bottom: var(--space-4);
 }

@@ -2,20 +2,18 @@
   <section class="overview-tool" aria-label="Forecast overview">
     <!-- The model's summary: what made it, and what it says -->
     <div class="overview-brief">
-      <div class="overview-brief-head">
-        <div class="overview-title-group">
-          <span class="overview-mark" aria-hidden="true"><UiIcon name="forecast" :stroke-width="2" /></span>
-          <div class="overview-title-text">
-            <h2 class="overview-title">{{ title }}</h2>
-            <p v-if="subtitle" class="overview-subtitle">{{ subtitle }}</p>
-          </div>
-        </div>
-        <div v-if="$slots.controls" class="overview-controls">
-          <slot name="controls" />
+      <div class="overview-title-group">
+        <span class="overview-mark" aria-hidden="true"><UiIcon name="forecast" :stroke-width="2" /></span>
+        <div class="overview-title-text">
+          <h2 class="overview-title">{{ title }}{{ data.dataSource.usingSample ? ' · Sample data' : '' }}</h2>
+          <span v-if="period" class="overview-period">{{ period }}</span>
         </div>
       </div>
       <div v-if="$slots.lead" class="overview-lead">
-        <slot name="lead" />
+        <slot name="lead" :step="activeEntry?.forecastStepNumber" />
+      </div>
+      <div v-if="$slots.attention" class="overview-attention">
+        <slot name="attention" />
       </div>
     </div>
 
@@ -25,7 +23,7 @@
 
     <!-- Top Section: White Chart -->
     <div ref="chartBox" class="overview-chart-section forecast-chart">
-      <!-- Chart toolbar: legend, then the monthly figures link and the history range -->
+      <!-- Legend, chart help and history range -->
       <div class="overview-header-row">
         <div class="overview-legend-row" aria-label="Chart legend">
           <div class="legend-item">
@@ -44,31 +42,25 @@
           </div>
           <div class="legend-item">
             <span class="legend-swatch-band" aria-hidden="true"></span>
-            <span>Likely range</span>
+            <span>{{ chartWidth < 280 ? 'Range' : 'Likely range' }}</span>
           </div>
         </div>
         <div class="overview-header-actions">
           <button type="button" class="compact-action-link view-full-link read-help-link" @click="openHelp('read-forecast')">
-            <UiIcon name="help" /> How to read this
+            <UiIcon name="help" /> {{ chartWidth < 360 ? 'Chart help' : 'How to read this' }}
           </button>
           <div class="history-toggle-group" role="group" aria-label="Recorded history display range">
             <button
+              v-for="months in historyOptions"
+              :key="months"
               type="button"
               class="history-toggle-btn"
-              :class="{ active: historyMonths === 6 }"
-              :aria-pressed="historyMonths === 6"
-              @click="setHistoryMonths(6)"
+              :class="{ active: historyMonths === months }"
+              :aria-label="`Past ${months} months`"
+              :aria-pressed="historyMonths === months"
+              @click="setHistoryMonths(months)"
             >
-              Past 6 months
-            </button>
-            <button
-              type="button"
-              class="history-toggle-btn"
-              :class="{ active: historyMonths === 12 }"
-              :aria-pressed="historyMonths === 12"
-              @click="setHistoryMonths(12)"
-            >
-              Past 12 months
+              Past {{ months }} {{ chartWidth < 360 ? 'mo.' : 'months' }}
             </button>
           </div>
         </div>
@@ -81,14 +73,14 @@
           :viewBox="`0 0 ${chartModel.width} ${chartModel.height}`"
           class="overview-svg"
           role="group"
-          :aria-label="`Recorded ${noun} and 6-month forecast chart`"
+          :aria-label="`Recorded ${noun} and ${data.steps.length}-month forecast chart`"
         >
           <!-- Labels above plot -->
           <text :x="chartModel.plotLeft" :y="chartModel.plotTop - 12" font-size="13" fill="var(--color-text-muted)">
             {{ axisTitle }}
           </text>
-          <text :x="chartModel.plotRight" :y="chartModel.plotTop - 12" font-size="13" fill="var(--color-model-ink)" text-anchor="end">
-            Next 6 months
+          <text v-if="chartModel.width >= 320" :x="chartModel.plotRight" :y="chartModel.plotTop - 12" font-size="13" fill="var(--color-model-ink)" text-anchor="end">
+            {{ data.steps.length }}-month forecast
           </text>
 
           <!-- Forecast region subtle tint background -->
@@ -168,6 +160,14 @@
 
           <!-- Entry circle markers -->
           <g class="overview-markers" aria-hidden="true">
+            <circle
+              v-if="activeEntry?.isForecast"
+              :cx="activeEntry.x"
+              :cy="activeEntry.y"
+              r="11"
+              fill="var(--color-model)"
+              opacity="0.18"
+            />
             <circle
               v-for="e in chartModel.entries"
               :key="`pt-${e.index}`"
@@ -265,17 +265,17 @@
             class="overview-hit-targets"
             role="group"
             aria-label="Monthly details"
-            @pointerleave="clearActiveMonth"
+            @pointerleave="onPointerLeave"
             @focusout="onTargetsFocusOut"
           >
             <g
               v-for="(e, idx) in chartModel.entries"
               :key="`hit-g-${e.index}`"
               role="button"
-              :tabindex="activeMonthIndex === idx || (activeMonthIndex === -1 && idx === 0) ? 0 : -1"
+              :tabindex="selectedMonth === idx || (selectedMonth === -1 && idx === 0) ? 0 : -1"
               :aria-label="monthAriaLabel(e)"
               class="month-target"
-              @pointerenter="setActiveMonth(idx)"
+              @pointerenter="onPointerEnter($event, idx)"
               @focus="setActiveMonth(idx)"
               @click="setActiveMonth(idx)"
               @keydown="handleMonthKeydown($event, idx)"
@@ -295,9 +295,7 @@
           <g
             v-if="activeEntry"
             class="chart-tooltip-group"
-            role="status"
-            aria-live="polite"
-            aria-atomic="true"
+            aria-hidden="true"
             pointer-events="none"
             :transform="`translate(${tooltipX} ${tooltipY})`"
           >
@@ -353,8 +351,37 @@
 
       <!-- Where the figures come from -->
       <div class="overview-footer-meta">
-        <span class="overview-meta-item">{{ sourceNote }}</span>
+        <div class="overview-meta-item">
+          <p v-if="subtitle" class="overview-subtitle">{{ subtitle }}</p>
+          <p>{{ sourceNote }}</p>
+        </div>
+        <div
+          v-if="chartModel"
+          class="month-controls"
+          role="group"
+          aria-label="Inspect monthly figures"
+          @focusout="onTargetsFocusOut"
+          @keydown.left.prevent="moveMonth(-1)"
+          @keydown.right.prevent="moveMonth(1)"
+          @keydown.esc.prevent="clearActiveMonth"
+        >
+          <button type="button" aria-label="Previous month" :aria-disabled="monthIndex === 0" @click="moveMonth(-1)">
+            <UiIcon name="chevron-right" class="previous" />
+          </button>
+          <button type="button" class="month-name" :aria-expanded="!!activeEntry" @click="activeEntry ? clearActiveMonth() : setActiveMonth(monthIndex)">
+            {{ chartModel.entries[monthIndex].fullDate }}
+          </button>
+          <button type="button" aria-label="Next month" :aria-disabled="monthIndex === chartModel.entries.length - 1" @click="moveMonth(1)">
+            <UiIcon name="chevron-right" />
+          </button>
+          <span class="sr-only" role="status" aria-atomic="true">{{ activeEntry ? monthAriaLabel(activeEntry) : '' }}</span>
+        </div>
       </div>
+    </div>
+
+    <slot name="accuracy" />
+    <div v-if="$slots.comparison && !recommendations.length" class="overview-comparison">
+      <slot name="comparison" />
     </div>
 
     <!-- Bottom Section: the decisions the forecast points to, each with its evidence -->
@@ -368,7 +395,9 @@
           Decisions to review
           <span class="rec-section-count">{{ recommendations.length }}</span>
         </h3>
-        <p class="rec-section-note">Select one to see it on the chart. The decision is yours.</p>
+        <slot name="comparison">
+          <p class="rec-section-note">Select a decision to highlight its months.</p>
+        </slot>
       </div>
       <div
         v-for="rec in recommendations"
@@ -474,10 +503,12 @@ import {
   buildForecastDecisions,
   type ComparisonEvidence,
   type DecisionRecommendation,
+  type OverviewChartEntry,
   type RangeEvidence,
 } from '../forecastChart';
 import { formatAxis, formatFull, formatShort, measureNoun } from '../forecastUnits';
 import { peso } from '../format';
+import { monthKeyOfLabel } from '../forecastFacts';
 import HighlightedText from './HighlightedText.vue';
 import UiIcon from './UiIcon.vue';
 import { openHelp } from '../composables/useHelp';
@@ -486,7 +517,8 @@ export interface ForecastOverviewCardProps {
   data: ForecastData;
   showRecommendations?: boolean;
   title?: string;
-  /** How the forecast was made, under the title. */
+  period?: string;
+  /** How the forecast was made, below the chart. */
   subtitle?: string;
   idPrefix?: string;
   /** Where to act on a decision: a page that holds its evidence. */
@@ -498,6 +530,7 @@ export interface ForecastOverviewCardProps {
 const props = withDefaults(defineProps<ForecastOverviewCardProps>(), {
   showRecommendations: true,
   title: 'Overview',
+  period: '',
   subtitle: '',
   idPrefix: 'foc',
   decisionLink: undefined,
@@ -524,6 +557,7 @@ const chartBox = ref<HTMLElement | null>(null);
 const { width: chartWidth, attach: attachChart } = useContentWidth(chartBox, 760);
 
 // Display-only recorded history months toggle (defaults to 6 on mobile, 12 on desktop)
+const historyOptions = [6, 12] as const;
 const historyMonths = ref<6 | 12>(typeof window !== 'undefined' && window.innerWidth < 760 ? 6 : 12);
 const isNarrow = computed(() => (chartWidth.value || 800) < 760);
 
@@ -531,7 +565,10 @@ const isNarrow = computed(() => (chartWidth.value || 800) < 760);
 const selectedRecId = ref<string | null>(null);
 
 // Interactive month hover / focus / tap
-const activeMonthIndex = ref<number>(-1);
+// Hover can preview other points without losing the month chosen by tap or keyboard.
+const selectedMonth = ref(-1);
+const hoveredMonth = ref(-1);
+const activeMonthIndex = computed(() => hoveredMonth.value >= 0 ? hoveredMonth.value : selectedMonth.value);
 
 // Optional safe expense data matched to calendar months
 interface MonthExpenses {
@@ -585,33 +622,42 @@ const activeEntry = computed(() => {
   return chartModel.value.entries[activeMonthIndex.value] ?? null;
 });
 
-const activeEntryExpenses = computed(() => {
-  if (!activeEntry.value || activeEntry.value.isForecast || props.measure !== 'revenue') return null;
-  const parsedMonth = activeEntry.value.label.match(/^([A-Za-z]+)\s+(\d{4})$/);
-  if (!parsedMonth) return null;
-  const monthNames = [
-    'january', 'february', 'march', 'april', 'may', 'june',
-    'july', 'august', 'september', 'october', 'november', 'december'
-  ];
-  const mIdx = monthNames.indexOf(parsedMonth[1].toLowerCase());
-  if (mIdx < 0) return null;
-  const ym = `${parsedMonth[2]}-${String(mIdx + 1).padStart(2, '0')}`;
-  return expenseMap.value[ym] ?? null;
-});
+const monthIndex = computed(() => activeEntry.value?.index ?? chartModel.value?.historyLength ?? 0);
+
+function moveMonth(delta: number) {
+  const index = monthIndex.value + delta;
+  if (chartModel.value?.entries[index]) setActiveMonth(index);
+}
+
+function onPointerEnter(event: PointerEvent, index: number) {
+  if (event.pointerType === 'mouse') hoveredMonth.value = index;
+}
+
+function onPointerLeave(event: PointerEvent) {
+  if (event.pointerType === 'mouse') hoveredMonth.value = -1;
+}
+
+function expensesFor(entry: OverviewChartEntry) {
+  if (entry.isForecast || props.measure !== 'revenue') return null;
+  const key = monthKeyOfLabel(entry.fullDate);
+  return key ? expenseMap.value[key] ?? null : null;
+}
+
+const activeEntryExpenses = computed(() => activeEntry.value ? expensesFor(activeEntry.value) : null);
 
 function setActiveMonth(index: number) {
-  activeMonthIndex.value = index;
+  hoveredMonth.value = -1;
+  selectedMonth.value = index;
 }
 
 function clearActiveMonth() {
-  activeMonthIndex.value = -1;
+  setActiveMonth(-1);
 }
 
 function onTargetsFocusOut(event: FocusEvent) {
-  const target = event.currentTarget as HTMLElement | null;
-  if (!target || !target.contains(event.relatedTarget as Node)) {
-    clearActiveMonth();
-  }
+  const next = event.relatedTarget;
+  if (next instanceof Element && chartBox.value?.contains(next) && next.closest('.month-target, .month-controls')) return;
+  clearActiveMonth();
 }
 
 async function focusMonth(index: number) {
@@ -635,14 +681,24 @@ function handleMonthKeydown(event: KeyboardEvent, currentIndex: number) {
   } else if (event.key === 'End') {
     event.preventDefault();
     void focusMonth(total - 1);
+  } else if (event.key === 'Enter' || event.key === ' ') {
+    event.preventDefault();
+    setActiveMonth(currentIndex);
   } else if (event.key === 'Escape') {
     event.preventDefault();
     clearActiveMonth();
   }
 }
 
-function monthAriaLabel(entry: { fullDate: string; isForecast: boolean }) {
-  return `${entry.fullDate}, ${entry.isForecast ? 'forecast' : 'recorded'} ${noun.value}, show monthly details`;
+function monthAriaLabel(entry: OverviewChartEntry) {
+  const label = `${entry.fullDate}, ${entry.isForecast ? 'forecast' : 'recorded'} ${noun.value} ${tip(entry.value)}`;
+  const expenses = expensesFor(entry);
+  if (expenses) {
+    const categories = expenses.categories.map((cat) => `${cat.name} ${peso(cat.amount)}`);
+    return [label, `recorded expenses ${peso(expenses.total)}`, ...categories].join(', ');
+  }
+  return entry.isForecast && entry.lower != null && entry.upper != null
+    ? `${label}, likely range ${tip(entry.lower)} to ${tip(entry.upper)}` : label;
 }
 
 function hitBounds(idx: number) {
@@ -725,7 +781,6 @@ const sourceNote = computed(() => {
       ? ` (${s.filledMonths} month${s.filledMonths === 1 ? '' : 's'} had no bookings and counted as zero)`
       : '';
     const basis = props.measure === 'revenue' ? 'booking revenue' : props.measure === 'bookings' ? 'bookings' : 'passenger numbers';
-    // The number of months is already in the line under the title.
     return `From recorded ${basis}, by booking date${gaps}.`;
   }
   if (s.usingSample) {
@@ -776,39 +831,63 @@ onMounted(async () => {
 </script>
 
 <style scoped>
-/* ============================================================
-   Overview Tool (Genuinely framed tool, radius 8px)
-   ============================================================ */
 .overview-tool {
   container: overview / inline-size;
   background: var(--color-surface);
-  border: 1px solid var(--color-border-strong);
-  border-radius: 8px;
+  border-radius: var(--radius-lg);
   overflow: hidden;
   box-shadow: var(--shadow-md);
 }
 
-/* Navy, like the sidebar, so the model's summary reads as its own voice; its figures are teal. */
 .overview-brief {
   display: grid;
-  gap: 18px;
-  padding: 24px 28px 26px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px 20px;
+  padding: 16px 24px 20px;
   background: var(--color-shell);
   color: var(--color-on-shell);
 }
 
-.overview-brief-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px 20px;
-  min-width: 0;
+.overview-title-group { grid-column: 1 / -1; }
+
+.overview-attention {
+  grid-column: 2;
+  grid-row: 1;
 }
 
-.overview-controls {
-  flex: none;
-  max-width: 100%;
+.overview-title-group:has(~ .overview-attention) {
+  grid-column: 1;
+}
+
+.overview-lead {
+  grid-column: 1 / -1;
+  padding-top: 15px;
+  border-top: 1px solid var(--tint-model-on-shell);
+}
+
+.overview-period {
+  font-size: var(--text-sm);
+  color: var(--color-on-shell-muted);
+}
+
+.overview-comparison {
+  padding: 4px 24px 12px;
+}
+
+@container overview (width < 740px) {
+  .overview-brief {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+    padding-bottom: 10px;
+  }
+
+  .overview-attention {
+    grid-column: 1;
+    grid-row: auto;
+    border-top: 1px solid var(--tint-model-on-shell);
+    padding-top: 6px;
+  }
 }
 
 .overview-brief .overview-mark {
@@ -820,16 +899,12 @@ onMounted(async () => {
   color: var(--color-on-shell);
 }
 
-.overview-brief .overview-subtitle {
-  color: var(--color-shell-muted);
-}
-
 .overview-notice {
   padding: 0;
 }
 
 .overview-chart-section {
-  padding: 20px 24px 16px;
+  padding: 12px 24px;
   background: var(--color-surface);
 }
 
@@ -844,7 +919,7 @@ onMounted(async () => {
 .overview-title-group {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 10px;
   min-width: 0;
 }
 
@@ -853,8 +928,8 @@ onMounted(async () => {
   display: grid;
   place-items: center;
   flex: none;
-  width: 44px;
-  height: 44px;
+  width: 36px;
+  height: 36px;
   border-radius: var(--radius-lg);
   background: var(--color-model-soft);
   color: var(--color-model);
@@ -869,7 +944,7 @@ onMounted(async () => {
 
 .overview-title {
   margin: 0;
-  font-size: 22px;
+  font-size: 20px;
   font-weight: 600;
   color: var(--color-text-primary);
   letter-spacing: -0.01em;
@@ -963,7 +1038,7 @@ onMounted(async () => {
 .overview-legend-row {
   display: flex;
   align-items: center;
-  gap: 10px 24px;
+  gap: 8px 16px;
   flex-wrap: wrap;
   font-size: 13.5px;
   color: var(--color-text-primary);
@@ -971,7 +1046,7 @@ onMounted(async () => {
 }
 
 .overview-header-row + .overview-plot-wrapper {
-  margin-top: 16px;
+  margin-top: 8px;
 }
 
 .legend-item {
@@ -1010,6 +1085,54 @@ onMounted(async () => {
 
 .month-target:focus-visible .month-hit-rect {
   fill: var(--tint-primary);
+  stroke: var(--color-primary);
+  stroke-width: 2;
+}
+
+.month-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.month-controls button {
+  display: inline-grid;
+  place-items: center;
+  min-width: 44px;
+  min-height: 44px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
+  font-size: 20px;
+  cursor: pointer;
+}
+
+.month-controls .month-name {
+  min-width: 132px;
+  background: transparent;
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.month-controls button:hover {
+  background: var(--color-model-soft);
+}
+
+.month-controls button:focus-visible {
+  outline: 2px solid var(--color-ring);
+  outline-offset: 2px;
+}
+
+.month-controls button[aria-disabled="true"] {
+  background: transparent;
+  color: var(--color-text-muted);
+  cursor: default;
+}
+
+.month-controls .previous {
+  transform: rotate(180deg);
 }
 
 /* The forecast region opens from the divider outward, then its points settle in. Without
@@ -1056,8 +1179,8 @@ onMounted(async () => {
   align-items: center;
   gap: 12px;
   flex-wrap: wrap;
-  margin-top: 14px;
-  padding-top: 10px;
+  margin-top: 4px;
+  padding-top: 8px;
   border-top: 1px solid var(--color-border-subtle);
   font-size: 12.5px;
   color: var(--color-text-muted);
@@ -1071,7 +1194,7 @@ onMounted(async () => {
 .overview-recommendations-section {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 220px max-content;
-  column-gap: 32px;
+  column-gap: 20px;
   background: var(--color-model-soft);
   border-top: 1px solid var(--color-model-border);
 }
@@ -1083,7 +1206,7 @@ onMounted(async () => {
   align-items: baseline;
   justify-content: space-between;
   gap: 4px 20px;
-  padding: 14px 24px 12px 28px;
+  padding: 10px 24px;
   border-bottom: 1px solid var(--color-model-border);
 }
 
@@ -1145,7 +1268,6 @@ onMounted(async () => {
   border: 1px solid var(--color-model-border);
   border-radius: var(--radius-md);
   background: var(--color-surface);
-  box-shadow: 0 1px 1px rgba(20, 33, 61, 0.05);
   color: var(--color-model-ink);
   font-size: var(--text-sm);
   font-weight: 600;
@@ -1180,7 +1302,7 @@ onMounted(async () => {
   grid-template-columns: subgrid;
   align-items: center;
   row-gap: 3px;
-  padding: 14px 24px 14px 28px;
+  padding: 12px 24px;
   cursor: pointer;
   transition: background 0.15s ease, box-shadow 0.15s ease;
   border-bottom: 1px solid var(--color-model-border);
@@ -1444,17 +1566,18 @@ onMounted(async () => {
    ============================================================ */
 @media (max-width: 760px) {
   .overview-chart-section {
-    padding: 16px 14px 12px;
+    padding: 12px 14px;
   }
 
   .overview-brief {
-    gap: 14px;
-    padding: 18px 16px 20px;
+    gap: 10px;
+    padding: 14px 14px 8px;
   }
 
-  .overview-controls {
-    flex: 1 1 100%;
-  }
+  .overview-lead { padding-top: 10px; }
+  .overview-title-text { gap: 4px; }
+  .overview-period { font-size: var(--text-xs); }
+  .overview-comparison { padding-inline: 14px; }
 
   .overview-notice {
     padding: 0;
@@ -1463,32 +1586,47 @@ onMounted(async () => {
   .overview-header-row {
     flex-direction: column;
     align-items: flex-start;
-    gap: 12px;
+    gap: 6px;
   }
 
   .overview-header-actions {
     width: 100%;
+    gap: 6px;
     justify-content: space-between;
   }
 
   .history-toggle-group {
-    width: 100%;
     display: flex;
+    flex: 1;
   }
 
   .history-toggle-btn {
     flex: 1;
-    min-height: 40px;
+    min-height: 44px;
+    padding: 0 6px;
+    font-size: var(--text-xs);
+    white-space: nowrap;
   }
 
   .overview-legend-row {
-    gap: 12px 16px;
-    margin: 8px 0 12px;
+    gap: 4px 10px;
     font-size: 12.5px;
   }
 
-  .rec-next {
-    min-height: 40px;
+  .legend-item {
+    gap: 4px;
+  }
+
+  .legend-swatch-line, .legend-swatch-band {
+    width: 16px;
+  }
+
+  .rec-next, .read-help-link {
+    min-height: 44px;
+  }
+
+  .month-controls {
+    width: 100%;
   }
 
   .rec-section-head {
@@ -1496,8 +1634,8 @@ onMounted(async () => {
   }
 
   .overview-mark {
-    width: 40px;
-    height: 40px;
+    width: 32px;
+    height: 32px;
     font-size: 22px;
   }
 

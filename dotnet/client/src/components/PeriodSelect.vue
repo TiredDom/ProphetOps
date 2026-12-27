@@ -401,7 +401,7 @@ const nextLabel = computed(() => stepLabel('Next', next.value));
   width: 36px;
   min-height: 38px;
   padding: 0;
-  border: 1px solid var(--color-border-strong);
+  border: 1px solid var(--color-control-border);
   background: var(--color-surface);
   color: var(--color-text-secondary);
   font-size: 16px;
@@ -474,14 +474,14 @@ const nextLabel = computed(() => stepLabel('Next', next.value));
   flex: 1 1 auto;
   align-items: center;
   min-width: 0;
-  border: 1px solid var(--color-border-strong);
+  border: 1px solid var(--color-control-border);
   border-radius: var(--radius-md);
   background: var(--color-surface);
   transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
 }
 
 .period-range:hover {
-  border-color: var(--color-text-faint);
+  border-color: var(--color-text-secondary);
 }
 
 .period-range:focus-within {

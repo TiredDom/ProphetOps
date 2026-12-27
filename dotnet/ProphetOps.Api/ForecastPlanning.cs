@@ -141,14 +141,17 @@ public static class ForecastPlanning
             if (used is not double kept)
                 return Fail("No booking revenue is recorded in the last 12 months, so there is no share of spending to start from. Enter a share to try one.", null);
 
+            // Above 100% spending, more revenue means a larger loss. Keep the bounds
+            // in numeric order for both the monthly rows and their six-month sum.
+            var margin = 1 - kept;
             months = ahead.Steps.Select(a => new ScenarioMonth(
                 a.Month,
                 Revenue(a.Step),
                 Math.Round(a.Step.Value * kept),
                 new Estimate(
-                    Math.Round(a.Step.Value * (1 - kept)),
-                    Math.Round(a.Step.Lower * (1 - kept)),
-                    Math.Round(a.Step.Upper * (1 - kept))))).ToList();
+                    Math.Round(a.Step.Value * margin),
+                    Math.Round((margin < 0 ? a.Step.Upper : a.Step.Lower) * margin),
+                    Math.Round((margin < 0 ? a.Step.Lower : a.Step.Upper) * margin)))).ToList();
         }
 
         return new Scenario(true, null, basis, used, recordedShare, basisFrom, basisTo, recorded.Revenue, recorded.Costs, months, ahead.Passed, ahead.Demand);
