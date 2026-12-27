@@ -30,7 +30,6 @@
           :show-recommendations="true"
           title="Revenue forecast"
           :period="forecastMonths"
-          :subtitle="forecastBasis"
           :decision-link="decisionLink"
         >
           <template v-if="data.pendingPayments.count || data.lowStockPackages.length" #attention>
@@ -105,7 +104,7 @@
           <summary class="details-summary">
             <span class="details-summary-text">
               <span class="panel-heading">Monthly figures and model details</span>
-              <span class="details-summary-meta">{{ forecastMonths }}</span>
+              <span class="details-summary-meta overview-subtitle">{{ forecastBasis }}</span>
             </span>
             <span class="details-preview">
               <span v-if="peak" class="details-chip">
@@ -194,7 +193,10 @@ const forecastBasis = computed(() => {
   if (!source) return '';
   if (source.usingSample) return 'Holt-Winters · Sample figures only';
   const until = source.lastRecordedMonth ? ` to ${source.lastRecordedMonth}` : '';
-  return `Holt-Winters · ${source.liveMonthsAvailable} months of bookings${until}`;
+  const gaps = source.filledMonths > 0
+    ? ` · ${source.filledMonths} ${source.filledMonths === 1 ? 'month' : 'months'} without bookings counted as zero`
+    : '';
+  return `Holt-Winters · ${source.liveMonthsAvailable} months of bookings${until} · By booking date${gaps}`;
 });
 
 // The same calendar month one year earlier provides the seasonal comparison.

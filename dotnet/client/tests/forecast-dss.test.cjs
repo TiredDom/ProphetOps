@@ -205,6 +205,28 @@ test('The forecast leads Home and follows into the record pages', async (t) => {
     assert.equal(squash(await month.innerText()), 'Peak · December 2026 ₱2.10M');
     assert.equal(squash(await range.innerText()), '80% range for December ₱1.12M – ₱3.07M');
 
+    const months = page.locator('.month-controls .forecast-choice');
+    assert.equal(await months.count(), 6);
+    assert.match(squash(await months.first().innerText()), /Aug 2026/);
+    assert.doesNotMatch(await months.first().getAttribute('aria-label'), /above|below|Level with/);
+    const selected = page.locator('.forecast-choice[aria-pressed="true"]');
+    assert.match(await selected.getAttribute('aria-label'), /December 2026.*2,100,000/);
+    assert.equal(await page.locator('.peak-marker').count(), 1);
+    await page.getByRole('button', { name: 'Previous month' }).click();
+    assert.match(await selected.getAttribute('aria-label'), /November 2026/);
+    assert.equal(squash(await month.innerText()), 'November 2026 ₱1.61M');
+    await months.last().click();
+    assert.match(await selected.getAttribute('aria-label'), /January 2027.*36.2% below Dec 2026/);
+    assert.match(await page.locator('.chart-tooltip-group').textContent(), /36.2% below Dec 2026/);
+    await page.keyboard.press('ArrowLeft');
+    assert.equal(await months.nth(4).evaluate(el => document.activeElement === el), true);
+    assert.match(await selected.getAttribute('aria-label'), /30.4% above Nov 2026/);
+    await page.keyboard.press('ArrowRight');
+    assert.equal(squash(await range.innerText()), '80% range for January ₱300k – ₱2.38M');
+    assert.equal(await page.getByRole('button', { name: 'Next month' }).getAttribute('aria-disabled'), 'true');
+    await page.keyboard.press('Escape');
+    assert.match(await selected.getAttribute('aria-label'), /December 2026/);
+
     // The chart drives both month-specific figures. The total and period stay fixed.
     const august = page.locator('.month-target').nth(forecast.history.length);
     await august.hover();
@@ -236,6 +258,11 @@ test('The forecast leads Home and follows into the record pages', async (t) => {
     const figures = page.locator('.forecast-figures');
     await figures.waitFor();
     assert.doesNotMatch(await figures.innerText(), /peak/i);
+    assert.equal(await page.locator('.peak-marker').count(), 0);
+    await page.locator('.forecast-choice').nth(3).tap();
+    assert.match(await figures.innerText(), /Nov 2026/);
+    assert.match(await page.locator('.chart-tooltip-group').textContent(), /Level with Oct 2026/);
+    assert.match(await figures.innerText(), /₱800k – ₱2.42M/);
     await page.locator('.month-target').nth(forecast.history.length + 4).tap();
     assert.match(await figures.innerText(), /Dec 2026/);
     assert.match(await figures.innerText(), /₱1.12M – ₱3.07M/);
@@ -404,6 +431,10 @@ test('The forecast leads Home and follows into the record pages', async (t) => {
     assert.equal(await nav.getByRole('link', { name: '1 package low on slots' }).getAttribute('href'), '/packages?stock=low');
     for (const width of [1280, 390, 320]) {
       await page.setViewportSize({ width, height: 720 });
+      assert.ok(await page.locator('.forecast-choice').evaluateAll(els => els.length === 6 && els.every(el => {
+        const rect = el.getBoundingClientRect();
+        return rect.width >= 44 && rect.height >= 44 && rect.right <= innerWidth && rect.left >= 0;
+      })), 'All six forecast months are directly reachable at ' + width);
       const box = await nav.boundingBox();
       const figures = await page.locator('.forecast-figures').boundingBox();
       assert.ok(figures.y + figures.height < 305, JSON.stringify(figures));

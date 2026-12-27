@@ -365,6 +365,10 @@ test('Home forecast, insufficient history and mobile UX', async (t) => {
       const rect = await control.boundingBox();
       assert.ok(rect.width >= 44 && rect.height >= 44, 'Touch targets must be at least 44px');
     }
+    assert.equal(await next.getAttribute('aria-disabled'), 'true', 'The peak is the last forecast month');
+    await previous.click();
+    assert.match(await page.locator('.chart-tooltip-group').textContent(), /February 2027/);
+    await page.locator('.forecast-choice').first().click();
     await previous.click();
     assert.match(await page.locator('.chart-tooltip-group').textContent(), /September 2026/);
     const monthStatus = page.locator('.month-controls [role=status]');

@@ -129,7 +129,7 @@ Select **Save expense**. The new expense gets the next ID and appears in the lis
 
 On **Home** as Owner, review **Revenue forecast** before adding records.
 
-- Select a point on the dashed line, then use the arrows below the chart. Show how the monthly figure and 80% range change together while the six-month total stays fixed. Beside **Decisions to review**, point out the link to spending from the same month a year before the forecast peak.
+- Point out the peak on the chart. Choose another month in the row below it, then use the arrows to step back through the forecast. Show how the monthly figure and 80% range change together while the six-month total stays fixed. Beside **Decisions to review**, point out the link to spending from the same month a year before the forecast peak.
 - Below the chart, compare the average error for Holt-Winters with the error from repeating the same month last year. Report which had the smaller error or whether they were about equal. These results describe the demonstration records only.
 - Choose **View test** to open **Accuracy on months it had not seen**. The table shows errors by the number of months ahead. **Download the test as CSV** includes each comparison.
 - In **Monthly figures and model details**, scroll up to **In plain words**. On a fresh demo, **Monthly breakdown** shows six months of booking revenue starting this month, with an 80% prediction range.

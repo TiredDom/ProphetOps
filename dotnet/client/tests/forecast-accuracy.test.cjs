@@ -162,6 +162,40 @@ async function openDetails(page) {
   await page.locator('#forecast-details[open]').waitFor();
 }
 
+async function checkErrorChart(summary, values, maxHeight) {
+  assert.equal(await summary.getByRole('definition').count(), 2);
+  const layout = await summary.evaluate((element) => {
+    const rows = [...element.querySelectorAll('.error-pair')].map((row) => {
+      const track = row.querySelector('.error-track');
+      const bar = row.querySelector('.error-bar');
+      const label = row.querySelector('strong').getBoundingClientRect();
+      const { x, width } = track.getBoundingClientRect();
+      return {
+        x, width, fill: bar.getBoundingClientRect().width, start: bar.getBoundingClientRect().x,
+        color: getComputedStyle(bar).backgroundColor, closer: row.classList.contains('closer'),
+        valueEdge: label.right, hidden: track.getAttribute('aria-hidden'),
+      };
+    });
+    return { rows, height: element.getBoundingClientRect().height, overflow: element.scrollWidth - element.clientWidth };
+  });
+  assert.ok(layout.height <= maxHeight, `Accuracy uses ${layout.height}px (limit ${maxHeight}px)`);
+  assert.ok(layout.overflow <= 1, 'No hidden overflow in the comparison');
+  const [first, second] = layout.rows;
+  assert.equal(first.width, second.width);
+  assert.equal(first.x, second.x);
+  assert.equal(first.valueEdge, second.valueEdge);
+  const largest = Math.max(...values);
+  for (const [index, row] of layout.rows.entries()) {
+    assert.ok(row.width >= 32);
+    assert.equal(row.hidden, 'true', 'The labels and values carry the information');
+    assert.equal(row.start, row.x, 'The bars share a zero origin');
+    const expected = largest === 0 ? 0 : row.width * values[index] / largest;
+    assert.ok(Math.abs(row.fill - expected) < 0.1, 'Both bars use the same scale');
+    assert.equal(row.closer, values[index] < largest, 'Only the smaller error is emphasised');
+  }
+  assert.equal(first.color === second.color, values[0] === values[1]);
+}
+
 function waitForServer(url, timeoutMs = 20000) {
   const start = Date.now();
   return new Promise((resolve, reject) => {
@@ -196,7 +230,7 @@ test('Forecast accuracy on months it had not seen', async (t) => {
     setTimeout(() => process.exit(process.exitCode || 0), 100);
   });
 
-  await t.test('1. The headline and details share one test on unseen months', async () => {
+  await t.test('1. The comparison and details share one test on unseen months', async () => {
     const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
     const asked = await routeHome(page, (measure) => evaluationFor(measure, 1));
 
@@ -207,6 +241,9 @@ test('Forecast accuracy on months it had not seen', async (t) => {
     assert.equal(await page.locator('#forecast-details[open]').count(), 0);
     assert.deepEqual(asked, ['revenue']);
     assert.match(await summary.innerText(), /11\.6%/);
+    assert.match(await summary.innerText(), /63 past forecasts/);
+    assert.match(await summary.innerText(), /Holt-Winters was closer/);
+    await checkErrorChart(summary, [7.4, 11.6], 95);
     const box = await summary.boundingBox();
     assert.ok(box.y + box.height < 720);
 
@@ -251,13 +288,33 @@ test('Forecast accuracy on months it had not seen', async (t) => {
     const details = page.locator('.accuracy-lead');
     await summary.getByText('24.1%').waitFor();
     assert.match(await details.innerText(), /Repeating the same month last year missed less/);
+    assert.match(await summary.innerText(), /Last year was closer/);
+    await checkErrorChart(summary, [24.1, 18.8], 95);
+    for (const width of [768, 390, 320]) {
+      await page.setViewportSize({ width, height: 720 });
+      await checkErrorChart(summary, [24.1, 18.8], 130);
+    }
+    test.overall.mape = 18.81;
+    await page.reload();
+    await summary.getByText('About the same.', { exact: false }).waitFor();
+    await checkErrorChart(summary, [18.8, 18.8], 130);
     test.overall.mape = null;
+    await page.reload();
+    await summary.getByText('₱10,650').waitFor();
+    assert.match(await summary.innerText(), /₱16,640/);
+    await checkErrorChart(summary, [10650, 16640], 130);
     test.overall.seasonalNaiveMape = null;
     test.overall.mae = test.overall.seasonalNaiveMae = 0;
     await page.reload();
     await summary.getByText('₱0').first().waitFor();
     assert.match(await details.innerText(), /The two did about the same/);
     assert.doesNotMatch(await summary.innerText(), /%|NaN|undefined/);
+    await checkErrorChart(summary, [0, 0], 130);
+    test.overall.seasonalNaiveMae = null;
+    await page.reload();
+    await summary.getByText('Accuracy comparison unavailable.').waitFor();
+    assert.equal(await summary.locator('.error-track').count(), 0);
+    assert.doesNotMatch(await summary.innerText(), /₱0|NaN|undefined/);
     await page.close();
   });
 

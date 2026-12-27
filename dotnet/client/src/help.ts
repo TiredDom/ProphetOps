@@ -202,7 +202,7 @@ export const helpTopics: HelpTopic[] = [
       {
         kind: 'list',
         items: [
-          'Tap a forecast point or use the arrows below the chart. The monthly estimate and 80% range change together. The total still covers all six months. Press Escape to return to the peak.',
+          'Choose a month below the chart or tap a point on the dashed line. The estimate and 80% range update together. The percentage compares that month with the preceding forecast month when available. The arrows also reach earlier recorded months. Press Escape to return to the peak.',
           'The forecast needs at least 24 months of records to tell the seasonal pattern from the trend.',
           'If recent months have no bookings, the forecast works from the last month that has them, and says so. Record those months to bring it up to date.',
           'Bookings compares the current month with expected booking counts and revenue. Packages shows passenger demand. Both count by booking date for the whole agency.',

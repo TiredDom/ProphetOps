@@ -1,5 +1,5 @@
 <template>
-  <div v-if="summary" class="accuracy-summary" role="status">
+  <div v-if="summary" class="accuracy-summary" role="status" :aria-busy="loading">
     <template v-if="loading">Checking past forecasts…</template>
     <template v-else-if="error">
       Couldn’t check past forecasts.
@@ -9,13 +9,25 @@
       Accuracy test needs {{ test.monthsRequired }} months. {{ test.monthsAvailable }} recorded.
     </template>
     <template v-else-if="test?.ok && results && overall">
-      <span class="accuracy-caption">
-        <strong>Average error</strong>
-        <span>{{ overall.forecasts }} {{ test.dataSource.usingSample ? 'sample' : 'past' }} {{ overall.forecasts === 1 ? 'forecast' : 'forecasts' }}</span>
-      </span>
-      <span class="error-pair">Holt-Winters <strong>{{ results.model }}</strong></span>
-      <span class="error-pair">Repeating last year <strong>{{ results.baseline }}</strong></span>
-      <button type="button" aria-controls="forecast-details" @click="emit('show-test')">View test</button>
+      <div class="accuracy-comparison">
+        <div class="accuracy-caption">
+          <strong>Average error</strong>
+          <span>{{ overall.forecasts }} {{ test.dataSource.usingSample ? 'sample' : 'past' }} {{ overall.forecasts === 1 ? 'forecast' : 'forecasts' }}</span>
+        </div>
+        <dl class="error-chart" aria-label="Average error by method">
+          <div v-for="item in results.methods" :key="item.label" class="error-pair" :class="{ closer: item.closer }">
+            <dt>{{ item.label }}</dt>
+            <dd>
+              <span class="error-track" aria-hidden="true">
+                <span class="error-bar" :style="{ width: item.width }"></span>
+              </span>
+              <strong>{{ item.value }}</strong>
+            </dd>
+          </div>
+        </dl>
+        <p class="error-verdict"><span>Lower is better.</span> {{ results.verdict }}</p>
+        <button type="button" aria-controls="forecast-details" @click="emit('show-test')">View test</button>
+      </div>
     </template>
     <template v-else>Accuracy comparison unavailable.</template>
   </div>
@@ -51,7 +63,7 @@
           {{ test.firstTestedMonth }} to {{ test.lastTestedMonth }}: {{ overall.forecasts }} forecasts in all.
         </p>
         <p>
-          It missed by <strong class="model-figure">{{ results.model }}</strong> on average<template v-if="results.asPercent"> (about {{ miss(overall.mae) }} a month)</template>,
+          It missed by <strong class="model-figure">{{ results.model }}</strong> on average<template v-if="results.asPercent && Number.isFinite(overall.mae)"> (about {{ miss(overall.mae) }} a month)</template>,
           against <strong>{{ results.baseline }}</strong> for repeating the same month last year.
           {{ results.comparison }}
         </p>
@@ -137,17 +149,30 @@ function retry() {
 // here instead, since a percentage comparison can favour a different method.
 const results = computed(() => {
   const row = overall.value;
-  if (!row?.forecasts) return null;
+  if (!row || row.forecasts <= 0 || !Number.isFinite(row.forecasts)) return null;
   const asPercent = Number.isFinite(row.mape) && Number.isFinite(row.seasonalNaiveMape);
-  const model = asPercent ? row.mape! : row.mae;
-  const baseline = asPercent ? row.seasonalNaiveMape! : row.seasonalNaiveMae;
-  if (!Number.isFinite(model) || !Number.isFinite(baseline)) return null;
+  const modelError = asPercent ? row.mape! : row.mae;
+  const baselineError = asPercent ? row.seasonalNaiveMape! : row.seasonalNaiveMae;
+  if (![modelError, baselineError].every((value) => Number.isFinite(value) && value >= 0)) return null;
+  // Bars start at zero and use the same scale. Equal displayed errors get equal lengths.
+  const rounded = (value: number) => asPercent || props.measure !== 'revenue'
+    ? Number(value.toFixed(1)) : Math.round(value);
+  const model = rounded(modelError);
+  const baseline = rounded(baselineError);
+  const max = Math.max(model, baseline);
+  const width = (value: number) => max > 0 ? `${(value / max) * 100}%` : '0%';
   const format = asPercent ? percent : miss;
   return {
     asPercent,
     model: format(model),
     baseline: format(baseline),
-    comparison: format(model) === format(baseline) ? 'The two did about the same.'
+    methods: [
+      { label: 'Holt-Winters', value: format(model), width: width(model), closer: model < baseline },
+      { label: 'Repeat last year', value: format(baseline), width: width(baseline), closer: baseline < model },
+    ],
+    verdict: model === baseline ? 'About the same.'
+      : model < baseline ? 'Holt-Winters was closer.' : 'Last year was closer.',
+    comparison: model === baseline ? 'The two did about the same.'
       : model < baseline ? 'Holt-Winters missed less on these months.'
         : 'Repeating the same month last year missed less on these months.',
   };
@@ -184,6 +209,14 @@ function smaller(value: number | null, other: number | null): boolean {
   line-height: 1.4;
 }
 
+.accuracy-comparison {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr) max-content auto;
+  align-items: center;
+  gap: var(--space-6);
+  width: 100%;
+}
+
 .accuracy-caption {
   display: grid;
   gap: 1px;
@@ -194,12 +227,6 @@ function smaller(value: number | null, other: number | null): boolean {
   font-size: var(--text-xs);
 }
 
-.error-pair {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-}
-
 .accuracy-summary strong {
   color: var(--color-text-primary);
   font-variant-numeric: tabular-nums;
@@ -207,8 +234,63 @@ function smaller(value: number | null, other: number | null): boolean {
   font-size: var(--text-base);
 }
 
+.error-chart {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr) max-content;
+  gap: var(--space-1) var(--space-3);
+  margin: 0;
+}
+
+.error-pair,
+.error-pair dd {
+  display: grid;
+  grid-template-columns: subgrid;
+  grid-column: 1 / -1;
+  align-items: center;
+}
+
+.error-pair dd {
+  grid-column: 2 / -1;
+  margin: 0;
+  text-align: right;
+}
+
+.error-track,
+.error-bar {
+  display: block;
+  height: 7px;
+  background: var(--color-surface-sunken);
+  border-radius: 2px;
+}
+
+/* A longer bar means a larger error. Only the shorter one earns the teal accent. */
+.error-bar {
+  background: var(--color-text-muted);
+}
+
+.closer .error-bar {
+  background: var(--color-model);
+}
+
+.closer strong {
+  color: var(--color-model-ink);
+}
+
+.error-verdict {
+  margin: 0;
+  color: var(--color-primary);
+  font-weight: 600;
+}
+
+.error-verdict span {
+  display: block;
+  color: var(--color-text-muted);
+  font-weight: 400;
+}
+
 .accuracy-summary button {
   margin-left: auto;
+  min-height: 40px;
   padding: 0;
   border: 0;
   background: none;
@@ -220,16 +302,46 @@ function smaller(value: number | null, other: number | null): boolean {
   cursor: pointer;
 }
 
-@container overview (width < 650px) {
+@container overview (width < 740px) {
   .accuracy-summary {
-    display: grid;
-    grid-template-columns: 1fr auto;
-    gap: 8px;
-    padding: 10px 14px 14px;
+    padding: 8px 14px 10px;
   }
 
-  .accuracy-summary button { grid-area: 1 / 2; }
-  .error-pair { grid-column: 1 / -1; justify-content: space-between; }
+  .accuracy-comparison {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: var(--space-1) var(--space-2);
+  }
+
+  .accuracy-comparison button {
+    grid-area: 1 / 2;
+    min-height: 44px;
+  }
+
+  .error-chart {
+    grid-column: 1 / -1;
+    grid-template-columns: fit-content(42%) minmax(32px, 1fr) fit-content(40%);
+    gap: 2px var(--space-2);
+  }
+
+  .error-chart strong {
+    font-size: var(--text-sm);
+    overflow-wrap: anywhere;
+  }
+
+  .error-verdict {
+    grid-column: 1 / -1;
+    font-size: var(--text-xs);
+  }
+
+  .error-verdict span {
+    display: inline;
+  }
+}
+
+@container overview (width < 300px) {
+  .error-chart {
+    font-size: var(--text-xs);
+  }
 }
 
 .accuracy-summary button:focus-visible {
