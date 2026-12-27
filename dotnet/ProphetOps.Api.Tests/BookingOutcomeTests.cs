@@ -299,6 +299,77 @@ public class BookingOutcomeTests : IDisposable
         Assert.Equal(slots - 2, await Slots(owner, "PKG-101"));
     }
 
+    private static async Task Rebook(HttpClient client, string code, string next, int revision = 1)
+    {
+        (await client.PostAsJsonAsync($"/api/bookings/{code}/rebook",
+            new { newId = next, reason = "Change of plans", travelDate = "2099-01-01", packageId = "PKG-101", revision }))
+            .EnsureSuccessStatusCode();
+    }
+
+    [Fact]
+    public async Task Reopening_the_original_cannot_count_a_trip_twice_after_two_rebookings()
+    {
+        using var owner = await Owner();
+        var revenue = await Revenue(owner);
+        var seats = await Seats(owner, "PKG-101");
+        await Add(owner, Booking("BKG-A", "Confirmed", payment: "Paid"));
+        await Rebook(owner, "BKG-A", "BKG-B");
+        await Rebook(owner, "BKG-B", "BKG-C");
+
+        var refused = await owner.PostAsJsonAsync("/api/bookings/BKG-A/reopen", new { revision = 2 });
+        Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+        Assert.Contains("BKG-C", await refused.Content.ReadAsStringAsync());
+        Assert.Equal((seats.Open - 2, seats.Sold + 2, seats.OnHold), await Seats(owner, "PKG-101"));
+        Assert.Equal(revenue + 24_000, await Revenue(owner));
+    }
+
+    [Theory]
+    [InlineData("cancel", "reopen")]
+    [InlineData("void", "restore")]
+    public async Task A_superseded_replacement_cannot_return_even_after_the_original_is_rebooked_again(string close, string undo)
+    {
+        using var owner = await Owner();
+        var revenue = await Revenue(owner);
+        var seats = await Seats(owner, "PKG-101");
+        await Add(owner, Booking("BKG-A"));
+        await Rebook(owner, "BKG-A", "BKG-B");
+        await Rebook(owner, "BKG-B", "BKG-C");
+        (await owner.PostAsJsonAsync($"/api/bookings/BKG-C/{close}", new { reason = "Undo", revision = 1 })).EnsureSuccessStatusCode();
+        (await owner.PostAsJsonAsync("/api/bookings/BKG-A/reopen", new { revision = 2 })).EnsureSuccessStatusCode();
+
+        var url = $"/api/bookings/BKG-C/{undo}";
+        Assert.Equal(HttpStatusCode.Conflict, (await owner.PostAsJsonAsync(url, new { revision = 2 })).StatusCode);
+        await Rebook(owner, "BKG-A", "BKG-D", revision: 3);
+        Assert.Equal(HttpStatusCode.Conflict, (await owner.PostAsJsonAsync(url, new { revision = 2 })).StatusCode);
+        Assert.Equal((seats.Open - 2, seats.Sold, seats.OnHold + 2), await Seats(owner, "PKG-101"));
+        Assert.Equal(revenue + 24_000, await Revenue(owner));
+
+        (await owner.PostAsJsonAsync("/api/bookings/BKG-D/cancel", new { reason = "Cancelled", revision = 1 })).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.Conflict, (await owner.PostAsJsonAsync(url, new { revision = 2 })).StatusCode);
+        Assert.Equal(seats, await Seats(owner, "PKG-101"));
+        Assert.Equal(revenue, await Revenue(owner));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("BKG-MISSING")]
+    [InlineData("BKG-A")]
+    public async Task Broken_rebooking_links_do_not_release_the_original_for_reopening(string? link)
+    {
+        using var owner = await Owner();
+        await Add(owner, Booking("BKG-A"));
+        await Rebook(owner, "BKG-A", "BKG-B");
+        await Rebook(owner, "BKG-B", "BKG-C");
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        await db.Bookings.Where(b => b.Code == "BKG-B")
+            .ExecuteUpdateAsync(set => set.SetProperty(b => b.RebookedTo, link));
+
+        var response = await owner.PostAsJsonAsync("/api/bookings/BKG-A/reopen", new { revision = 2 });
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.True((await Find(owner, "BKG-A")).GetProperty("closed").GetBoolean());
+    }
+
     [Fact]
     public async Task Rebooking_onto_another_package_takes_its_price_and_seats()
     {

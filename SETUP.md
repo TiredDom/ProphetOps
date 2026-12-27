@@ -16,6 +16,7 @@ This file is the quick top-level reference.
 ```text
 .NET 10 SDK       (pinned by global.json)
 Node.js 18+ and npm   (to build the SPA)
+PowerShell 7       (for the demo launcher)
 Git
 ```
 
@@ -27,8 +28,9 @@ been removed.
 From the repository root in PowerShell:
 
 ```powershell
+Set-Location (git rev-parse --show-toplevel)
 cd dotnet\client
-npm install
+npm ci
 npm run build
 cd ..
 $env:Storage__Root = (New-Item -ItemType Directory -Force .local-state).FullName
@@ -89,18 +91,16 @@ private storage). This quickstart does not change the hosted copy.
 
 ## Demo accounts (explicit development mode)
 
-For a demonstration only, enable the following before starting the API against an empty
-development database. Production rejects this setting, and existing records are left alone.
+After building the client, run the following from the repository root in PowerShell 7.
+Stop any previous instance on port 5099 first.
 
 ```powershell
-$env:ASPNETCORE_ENVIRONMENT = "Development"
-$env:Demo__Enabled = "true"
-$env:Storage__Root = (New-Item -ItemType Directory -Force dotnet\.local-state-demo).FullName
-$env:Business__TimeZone = "Asia/Manila"
+pwsh -File .\dotnet\scripts\start-demo.ps1
 ```
 
-Remove `Demo__Enabled` from the terminal environment when finished. Do not enable it for
-an agency installation.
+The launcher uses a separate local database for each Manila calendar month.
+Add `-Fresh` for another clean rehearsal. Existing records stay intact.
+Use the [demo guide](DEMO.md) for the walkthrough and stop the app with Ctrl+C.
 
 ```text
 owner@prophetops.local / owner123      Owner / Management — full access

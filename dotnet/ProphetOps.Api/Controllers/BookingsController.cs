@@ -194,7 +194,7 @@ public class BookingsController : ControllerBase
 
         if (booking.ClosedAt is null)
         {
-            if (ReturnProblem(booking) is { } problem) return Conflict(Problem("reason", problem));
+            if (ReturnProblem(booking) is { } problem) return problem;
             _mutations.Take(booking.TravelPackageId, booking.PassengerCount, booking.BookingStatus);
         }
 
@@ -303,9 +303,7 @@ public class BookingsController : ControllerBase
         if (request.Revision != booking.Revision) return MutationTransaction.Stale();
         if (booking.ClosedAt is null || booking.IsVoided)
             return BadRequest(Problem("reason", "Only a cancelled or rebooked booking can be reopened."));
-        if (booking.RebookedTo is { } next && _db.Bookings.Where(Booking.Counted).Any(b => b.Code == next))
-            return BadRequest(Problem("reason", $"{next} took this booking's place. Cancel or void {next} first."));
-        if (ReturnProblem(booking) is { } problem) return Conflict(Problem("reason", problem));
+        if (ReturnProblem(booking) is { } problem) return problem;
 
         booking.BookingStatus = booking.StatusBeforeClose ?? BookingFlow.Pending;
         // The money went back to the client, so the reopened booking is waiting to be paid.
@@ -372,13 +370,40 @@ public class BookingsController : ControllerBase
             : null;
     }
 
-    /// Why a booking cannot count again: its seats are gone, or it stood in for one that is back.
-    private string? ReturnProblem(Booking booking)
+    /// A trip may have been rebooked several times. Only one booking in the chain may count.
+    private IActionResult? ReturnProblem(Booking booking)
     {
-        if (booking.RebookedFrom is { } from
-            && !_db.Bookings.Any(b => b.Code == from && b.ClosedAt != null && b.RebookedTo == booking.Code))
-            return $"This booking replaced {from}, which has since been reopened.";
-        return SeatProblem(booking);
+        const string broken = "The rebooking links are incomplete or inconsistent. Check the booking history.";
+        var seen = new HashSet<string> { booking.Code };
+
+        // Reopening an earlier booking clears its outgoing link. Later records keep their
+        // history, but cannot return after that link is cleared or points to a different trip.
+        var current = booking;
+        while (current.RebookedFrom is { } from)
+        {
+            if (!seen.Add(from)) return Conflict(Problem("reason", broken));
+            var previous = _db.Bookings.SingleOrDefault(b => b.Code == from);
+            if (previous is null) return Conflict(Problem("reason", broken));
+            if (previous.ClosedAt is null || previous.RebookedTo != current.Code)
+                return Conflict(Problem("reason", $"This booking replaced {from}, which has since been reopened."));
+            current = previous;
+        }
+
+        current = booking;
+        while (current.RebookedTo is { } to)
+        {
+            if (!seen.Add(to)) return Conflict(Problem("reason", broken));
+            var next = _db.Bookings.SingleOrDefault(b => b.Code == to);
+            if (next is null || next.RebookedFrom != current.Code) return Conflict(Problem("reason", broken));
+            if (next.IsCounted)
+                return BadRequest(Problem("reason", $"{to} took this booking's place. Cancel or void {to} first."));
+            current = next;
+        }
+        // Unlike a historical CSV row, a rebooking made here always has a replacement.
+        if (current is { BookingStatus: BookingFlow.Rebooked, StatusBeforeClose: not null })
+            return Conflict(Problem("reason", broken));
+
+        return SeatProblem(booking) is { } seats ? Conflict(Problem("reason", seats)) : null;
     }
 
     /// Steps are taken one at a time, and only an Owner or Admin can take one back.

@@ -4,29 +4,32 @@ Use this guide for the Information Assurance and Security demo and the test case
 
 ## Demo URL
 
-Build the SPA once, then run the single-process app and open it:
+From the main checkout, run these commands in PowerShell 7 with the .NET 10 SDK and Node.js installed.
+The first command uses the repository's physical path to avoid Vite build errors on Windows folder junctions.
 
 ```powershell
-cd dotnet\client
+Set-Location (git rev-parse --show-toplevel)
+Set-Location dotnet\client
+npm ci
 npm run build
-cd ..
-$env:ASPNETCORE_ENVIRONMENT = "Development"
-$env:Demo__Enabled = "true"
-$env:Storage__Root = (New-Item -ItemType Directory -Force .local-state-demo).FullName
-$env:Business__TimeZone = "Asia/Manila"
-dotnet run --project ProphetOps.Api --urls http://localhost:5099
+Set-Location ..
+pwsh -File .\scripts\start-demo.ps1
 ```
 
-```text
-http://localhost:5099/login
-```
+Open [the local sign-in page](http://localhost:5099/login).
+
+The launcher keeps demo data in `%LOCALAPPDATA%\ProphetOps\Demo\yyyy-MM`, using the Manila
+calendar month. A new demo starts with 36 complete months of bookings plus two bookings this
+month. Restarting in the same month keeps your changes.
+
+To rehearse from scratch, stop the app with Ctrl+C and run
+`pwsh -File .\scripts\start-demo.ps1 -Fresh` from `dotnet`. This uses a separate folder
+and leaves the previous demo intact.
 
 ## Demo Accounts
 
-Demo records are created only on an empty database with the explicit setting above.
-An existing database is not topped up or given a fabricated audit history. Remove
-`Demo__Enabled` from the terminal environment after the demonstration; never use demo
-mode with agency records or a Production environment.
+Use demo mode only with isolated development data. Stop the app with Ctrl+C after the walkthrough.
+The launcher sets demo mode only for its own process.
 
 Use Owner for the main walkthrough:
 
@@ -52,114 +55,89 @@ wrong@example.com / wrongpass
 1. Open `/login`.
 2. Show invalid login rejection.
 3. Log in as Owner.
-4. Open Home and review the forecast: the headline, the chart with its 80% range, and the suggestions.
-5. Open Monthly figures and model details: In plain words, the monthly breakdown, and accuracy on months it had not seen.
-6. Open Bookings and show the records table.
-7. Add or edit one booking, move it one step along, then rebook it: the old booking closes and links to the new one.
-8. Open Packages: the demand outlook, May run short, and one package's expected demand.
-9. Add one package and show field validation.
-10. Open Expenses and show the cost scenario below the list.
-11. Add or edit one expense.
-12. Open Reports.
-13. Open Team & access.
+4. On **Home**, review the revenue forecast, its 80% range and the suggestions.
+5. Open **Monthly figures and model details** and run the [forecast check](#demand-forecast).
+6. In **Bookings**, [add a booking](#booking-add) and mark it as reserved.
+7. Rebook it for a later date, then confirm the replacement.
+8. In **Packages**, review **Demand outlook** and **May run short**. Open **Cebu and Bohol Combo** to check its slots and **Expected demand**.
+9. Select **Add package**. Try the [invalid inputs](#invalid-package) before [saving a valid package](#package-add).
+10. In **Expenses**, select **Adjust estimate** above the list. On a phone, select **Show details** first. Change the assumed spending share and show how the amount left after costs changes.
+11. [Add an expense](#expense-add).
+12. Open **Reports** for the current month.
+13. Open **Team & access** from the account area.
 14. Log out.
-15. Log in as Staff and show restricted access: only Bookings and Packages, with packages read-only and the price locked on a confirmed booking.
+15. Log in as Staff and [check access](#role-restriction-check) using the confirmed replacement.
 16. Run or show ZAP results.
 
 ## Test Case Inputs
 
 ### Booking Add
 
-```text
-Client or agency partner: Assurance Travel Group
-Package: PKG-104 / Cebu and Bohol Combo
-Booking date: 2026-06-22
-Passengers: 4
-Price: 48000
-Payment status: Pending
-Booking status: Reserved
-```
+Select **Add booking** and use **Ready-made package**.
 
-Expected result:
+| Field | Value |
+| --- | --- |
+| Booking date | Today in Manila (default) |
+| Travel date | Two weeks from today |
+| Passengers | 4 |
+| Client or agency partner | Assurance Travel Group |
+| Package | Cebu and Bohol Combo (PKG-104) |
+| Price | Keep the calculated ₱86,000 (4 × ₱21,500) |
+| Payment status | Pending |
 
-```text
-Booking is saved and appears in the bookings table.
-```
+1. Select **Save booking**, then **Open** in the confirmation. The booking starts as **Pending** and holds four seats.
+2. Select **Mark as reserved**. The booking moves to **Reserved**. Payment stays **Pending** and the same four seats remain on hold.
+3. Open the three-dot menu beside the quick updates and choose **Rebook**. Select **Client asked to move**, set **New travel date** one week after the original trip, keep the same package and select **Rebook**.
+4. The replacement opens with a **Rebooked from** link. Select **Confirm booking** to move its four seats from held to sold. Only the replacement contributes ₱86,000 to revenue. On fresh demo data, PKG-104 has 14 of its original 18 open slots left.
 
 ### Package Add
 
-```text
-Package ID: PKG-999
-Package name: Demo Bohol Package
-Destination: Bohol
-Duration: 2D1N
-Price per passenger: 12000
-Open slots: 10
-Status: Normal
-```
+| Field | Value |
+| --- | --- |
+| Package name | Demo Bohol Package |
+| Package ID | Keep the suggested ID |
+| Duration | 2D1N |
+| Destination | Bohol |
+| Price per passenger | 12000 |
+| Open slots | 10 |
+| Sold slots | 0 |
 
-Expected result:
-
-```text
-Package is saved and appears in the packages list.
-```
+Select **Save package** and open the new record. Its 10 open slots give it **Low** status
+with the default alerts (Low at 12 or fewer, Critical at 5 or fewer). Pending and Reserved
+bookings put seats on hold automatically.
 
 ### Invalid Package
 
-```text
-Package name: (leave blank)
-Destination: (leave blank)
-```
-
-Expected result:
-
-```text
-Validation rejects the package because the name and destination are required.
-```
+Leave **Package name** and **Destination** blank and select **Save package**.
+The form flags both required fields and stays open for corrections.
 
 ### Expense Add
 
-```text
-Date: 2026-06-22
-Category: Tour operations
-Amount: 5000
-Related package or operation: Cebu and Bohol Combo
-Payment status: Pending
-Notes: Demo expense for IAS test case.
-```
+| Field | Value |
+| --- | --- |
+| Date | Today in Manila (default) |
+| Category | Tour operations |
+| Amount | 5000 |
+| Payment status | Pending |
+| Related package or operation | Cebu and Bohol Combo |
+| Notes | Demo expense for IAS test case. |
 
-Expected result:
-
-```text
-Expense is saved with the next expense ID and appears in the expenses table.
-```
+Select **Save expense**. The new expense gets the next ID and appears in the list as **Pending**.
 
 ### Demand Forecast
 
-```text
-Open Home as Owner (an old /forecast link opens the same page at the model details).
-Read the forecast headline and review the chart.
-Open Monthly figures and model details.
-Read In plain words and Accuracy on months it had not seen.
-```
+On **Home** as Owner, open **Monthly figures and model details** before adding records.
 
-Expected result:
-
-```text
-Home shows the Holt-Winters forecast of booking revenue: the headline, a chart with its 80% range, and suggestions. The model details show the monthly breakdown, the forecast in plain words, the Average miss (its fit on the months it learned from) and the rolling-origin test on months it had not seen. With the demonstration records, repeating the same month last year misses less than Holt-Winters on that test; say so plainly, since these records are demonstration data, not agency evidence.
-```
+- Read **In plain words**. On a fresh demo, **Monthly breakdown** shows six months of booking revenue starting this month, with an 80% prediction range.
+- In **Accuracy on months it had not seen**, compare the average miss for Holt-Winters with repeating the same month last year. Report which had the smaller miss or whether they were about equal. These results describe the demonstration records only.
+- **Fit on recorded months** measures how closely the model reproduced the months it learned from. The accuracy check above it tests later months that the model had yet to see.
 
 ## Role Restriction Check
 
-```text
-Log in as Staff (staff@prophetops.local / staff123).
-```
-
-Expected result:
-
-```text
-The sidebar shows only Bookings and Packages. Directly requesting a restricted API (for example /api/expenses) returns HTTP 403 Forbidden.
-```
+As Staff, verify that only **Bookings** and **Packages** appear in navigation and package
+details are read-only. Find **Assurance Travel Group**, open the confirmed booking and select
+**Edit booking**. The package, passenger count and price are locked. A direct request to
+`/api/expenses` in the same signed-in session returns HTTP 403 Forbidden.
 
 ## ZAP Scan Notes
 
@@ -202,4 +180,4 @@ These are informational observations and can be marked as accepted or noted in t
 - Use the Staff account only when proving role restrictions.
 - Do not improvise random data during the demo.
 - Keep ZAP pointed at `http://localhost:5099/login`.
-- Run the built single-process app (`dotnet run` after `npm run build`) rather than the two-terminal dev setup, so there is no Vite dev-server scan noise.
+- Use the [demo launcher](#demo-url) to serve the built app and API together on port 5099.

@@ -48,11 +48,12 @@ public class DemandSeriesTests
         using var db = NewDb();
         FillMonths(db, new DateOnly(2026, 1, 1), 6);
 
-        var series = DemandSeriesBuilder.Build(db, new DateOnly(2026, 8, 15), allowSampleFallback: true);
+        var series = DemandSeriesBuilder.Build(db, new DateOnly(2029, 1, 15), allowSampleFallback: true);
 
         Assert.False(series.UsingLiveRecords);
         Assert.Equal(6, series.LiveMonthsAvailable);
         Assert.Equal(36, series.Values.Count);
+        Assert.Equal(new DateOnly(2028, 12, 1), series.LastMonth);
     }
 
     [Fact]

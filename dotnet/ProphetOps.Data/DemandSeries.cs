@@ -53,8 +53,6 @@ public static class DemandSeriesBuilder
     /// Holt-Winters needs two complete cycles before it can separate level, trend, and season.
     public const int MinimumMonths = 2 * SeasonLength;
 
-    private static readonly DateOnly SampleAnchor = new(2026, 7, 1);
-
     /// A stray early booking, such as one with a mistyped year, would open the history with years of
     /// zeros. So it starts after the last gap of a year or more that still leaves enough months.
     private static DateOnly FirstMonth(IEnumerable<DateOnly> months)
@@ -154,10 +152,10 @@ public static class DemandSeriesBuilder
 
         return new DemandSeries
         {
-            Values = SampleSalesHistory.MonthlyRevenue(SampleAnchor.Year, SampleAnchor.Month)
+            Values = SampleSalesHistory.MonthlyRevenue(lastComplete.Year, lastComplete.Month)
                 .Select(v => (double)v)
                 .ToList(),
-            LastMonth = SampleAnchor,
+            LastMonth = lastComplete,
             Source = DemandSeriesSource.SampleSeries,
             LiveMonthsAvailable = liveMonths,
             // Reported even though the live range was not used, so a caller can still say how

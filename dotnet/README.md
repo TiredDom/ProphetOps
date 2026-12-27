@@ -321,18 +321,21 @@ The hosted copy is running. Before handing it to the agency, the operator still 
 
 ## Demonstration accounts
 
-Demo mode is disabled by default and rejected in Production. For an empty local demo
-database, set these in the development terminal before running the API:
+Demo mode is disabled by default and rejected in Production. After building the
+client, run this command from `dotnet` in PowerShell 7:
 
 ```powershell
-$env:ASPNETCORE_ENVIRONMENT = "Development"
-$env:Demo__Enabled = "true"
-$env:Storage__Root = (New-Item -ItemType Directory -Force .local-state-demo).FullName
-$env:Business__TimeZone = "Asia/Manila"
+pwsh -File .\scripts\start-demo.ps1
 ```
 
-Existing data is left unchanged, even if its audit table is empty. Remove
-`Demo__Enabled` from the terminal environment after the demonstration.
+The launcher sets development mode only for the app and chooses a local SQLite
+database under `ProphetOps/Demo/yyyy-MM` in the user's local application data
+folder. The month follows Asia/Manila. On first use the app dates the demo history
+so the forecast trains through the last complete month. The current month's
+bookings appear in the dashboard and stay out of the forecast.
+
+Restarting in the same month reuses that database. Add `-Fresh` to start in a
+separate directory. Older folders and populated databases are left unchanged.
 
 | Role | Email | Password |
 | --- | --- | --- |

@@ -9,6 +9,7 @@ namespace ProphetOps.Data.Tests;
 
 public class DataLayerTests : IDisposable
 {
+    private static readonly DateOnly DemoToday = new(2028, 3, 1);
     private readonly SqliteConnection _connection;
     private readonly AppDbContext _db;
 
@@ -18,7 +19,25 @@ public class DataLayerTests : IDisposable
         _connection.Open();
         _db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseSqlite(_connection).Options);
         _db.Database.Migrate();
-        DbSeeder.Seed(_db);
+        DbSeeder.Seed(_db, DemoToday);
+    }
+
+    [Fact]
+    public void Demo_keeps_history_aligned_and_does_not_redate_existing_records()
+    {
+        var lastComplete = DemoToday.AddMonths(-1);
+        var series = DemandSeriesBuilder.Build(_db, DemoToday);
+        Assert.True(series.UsingLiveRecords);
+        Assert.Equal(lastComplete, series.LastMonth);
+        Assert.Equal(0, series.FilledMonths);
+        Assert.InRange(_db.Expenses.Max(x => x.ExpenseDate), lastComplete, DemoToday.AddDays(-1));
+        Assert.Equal(DemoToday, _db.Bookings.Max(b => b.BookingDate));
+        Assert.All(_db.TravelPackages, p => Assert.True(p.LastUpdatedAt <= DemoToday));
+        Assert.All(_db.AuditEntries, e => Assert.True(DateOnly.FromDateTime(e.At) <= DemoToday));
+
+        DbSeeder.Seed(_db, DemoToday.AddYears(1));
+        Assert.Equal(DemoToday, _db.Bookings.Max(b => b.BookingDate));
+        Assert.Equal(series.Values, DemandSeriesBuilder.Build(_db, DemoToday).Values);
     }
 
     public void Dispose()

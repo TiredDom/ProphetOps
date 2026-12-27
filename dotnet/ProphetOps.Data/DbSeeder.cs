@@ -6,14 +6,14 @@ namespace ProphetOps.Data;
 
 public static class DbSeeder
 {
-    public static void Seed(AppDbContext db)
+    public static void Seed(AppDbContext db, DateOnly today)
     {
         using var transaction = db.Database.BeginTransaction();
         if (db.Users.Any() || db.TravelPackages.Any() || db.Bookings.Any()
             || db.Expenses.Any() || db.AuditEntries.Any()) return;
 
         SeedUsers(db);
-        SeedOperations(db);
+        SeedOperations(db, today);
         db.SaveChanges();
 
         SeedHistory(db);
@@ -62,7 +62,6 @@ public static class DbSeeder
         };
 
         var recent = bookings
-            .Where(b => b.BookingDate.Year >= 2025)
             .OrderByDescending(b => b.BookingDate)
             .Skip(4)
             .Take(reasons.Length + 1)
@@ -126,7 +125,7 @@ public static class DbSeeder
 
         foreach (var p in db.TravelPackages.OrderBy(p => p.Id).ToList())
         {
-            Record(p.LastUpdatedAt ?? new DateOnly(2026, 1, 6), 8, "Created", "TravelPackage", p.Code,
+            Record(p.LastUpdatedAt ?? bookings[0].BookingDate, 8, "Created", "TravelPackage", p.Code,
                 $"{p.PackageName} - {p.Destination}");
         }
 
@@ -138,13 +137,24 @@ public static class DbSeeder
         db.AuditEntries.AddRange(entries);
     }
 
-    private static void SeedOperations(AppDbContext db)
+    private static void SeedOperations(AppDbContext db, DateOnly today)
     {
         var assembly = typeof(DbSeeder).Assembly;
         var resource = assembly.GetManifestResourceNames().First(n => n.EndsWith("seed-data.json"));
         using var stream = assembly.GetManifestResourceStream(resource)!;
         using var doc = JsonDocument.Parse(stream);
         var root = doc.RootElement;
+        var bookings = root.GetProperty("bookings");
+
+        // The last month in the fixture is partial. Keep it out of the training period
+        // and move the preceding complete months together with their matching expenses.
+        var latest = bookings.EnumerateArray().Max(b => Date(b, "booking_date"));
+        var offset = (today.Year - latest.Year) * 12 + today.Month - latest.Month;
+        DateOnly DemoDate(DateOnly date)
+        {
+            var shifted = date.AddMonths(offset);
+            return shifted > today ? today : shifted;
+        }
 
         foreach (var p in root.GetProperty("travel_packages").EnumerateArray())
         {
@@ -159,18 +169,18 @@ public static class DbSeeder
                 AvailableSlots = Int(p, "available_slots"),
                 SoldCount = Int(p, "sold_count"),
                 ReservedCount = Int(p, "reserved_count"),
-                LastUpdatedAt = DateN(p, "last_updated_at"),
+                LastUpdatedAt = DateN(p, "last_updated_at") is { } updated ? DemoDate(updated) : null,
             });
         }
 
         db.SaveChanges();
 
-        foreach (var b in root.GetProperty("bookings").EnumerateArray())
+        foreach (var b in bookings.EnumerateArray())
         {
             db.Bookings.Add(new Booking
             {
                 Code = Str(b, "code"),
-                BookingDate = Date(b, "booking_date"),
+                BookingDate = DemoDate(Date(b, "booking_date")),
                 PassengerCount = Int(b, "passenger_count"),
                 Client = Str(b, "client"),
                 TravelPackageId = IntN(b, "travel_package_id"),
@@ -192,7 +202,7 @@ public static class DbSeeder
             db.Expenses.Add(new Expense
             {
                 Code = Str(x, "code"),
-                ExpenseDate = Date(x, "expense_date"),
+                ExpenseDate = DemoDate(Date(x, "expense_date")),
                 Category = Str(x, "category"),
                 Amount = Int(x, "amount"),
                 RelatedPackage = Str(x, "related_package"),

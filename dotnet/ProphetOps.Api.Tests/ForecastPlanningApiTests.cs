@@ -16,6 +16,33 @@ namespace ProphetOps.Api.Tests;
 /// check by hand: the same bookings every month, so the forecast is flat and every share is exact.
 public class ForecastPlanningApiTests
 {
+    [Theory]
+    [InlineData(2027, 2, 1)]
+    [InlineData(2028, 3, 10)]
+    [InlineData(2031, 1, 31)]
+    public async Task Fresh_demo_has_six_planning_months_starting_in_the_business_month(int year, int month, int day)
+    {
+        var today = new DateOnly(year, month, day);
+        using var seed = new ApiFactory();
+        using var factory = seed.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
+            services.AddSingleton<IBusinessClock>(new FixedClock(today))));
+        using var client = await AuthenticatedClient.Login(factory);
+
+        var expected = Enumerable.Range(0, 6)
+            .Select(i => today.AddMonths(i).ToString("MMMM yyyy", System.Globalization.CultureInfo.InvariantCulture))
+            .ToArray();
+        var forecast = await Body(await client.GetAsync("/api/forecast"));
+        var costs = await Body(await client.GetAsync("/api/forecast/scenario"));
+        var packages = await Body(await client.GetAsync("/api/forecast/packages?months=6"));
+
+        Assert.True(forecast.GetProperty("dataSource").GetProperty("usingLiveRecords").GetBoolean());
+        Assert.Equal(expected, forecast.GetProperty("steps").EnumerateArray().Select(m => m.GetProperty("monthLabel").GetString()));
+        Assert.Equal(expected, costs.GetProperty("months").EnumerateArray().Select(m => m.GetProperty("month").GetString()));
+        Assert.Equal(expected, packages.GetProperty("months").EnumerateArray().Select(m => m.GetString()));
+        Assert.Empty(costs.GetProperty("passedMonths").EnumerateArray());
+        Assert.Empty(packages.GetProperty("passedMonths").EnumerateArray());
+    }
+
     private const string StaffEmail = "staff.planning@prophetops.local";
     private const string StaffPassword = "staff-planning-1";
 

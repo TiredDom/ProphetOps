@@ -149,7 +149,7 @@ builder.Services.AddHostedService<BackupService>();
 await using var app = builder.Build();
 var hosted = HostedRuntime.IsEnabled(app.Configuration);
 _ = app.Services.GetRequiredService<StoragePaths>();
-_ = app.Services.GetRequiredService<IBusinessClock>();
+var businessClock = app.Services.GetRequiredService<IBusinessClock>();
 _ = app.Services.GetRequiredService<CloudflareAccessOptions>();
 _ = app.Services.GetService<HostedDataProtectionCertificate>();
 var publicTransport = app.Services.GetRequiredService<PublicTransportOptions>();
@@ -299,7 +299,7 @@ using (var scope = app.Services.CreateScope())
         else
             app.Logger.LogInformation("Owner setup skipped because an account already exists. Existing account credentials were left unchanged.");
     }
-    else if (startupPlan.AllowDemoSeed && demoEnabled) DbSeeder.Seed(db);
+    else if (startupPlan.AllowDemoSeed && demoEnabled) DbSeeder.Seed(db, businessClock.Today);
     else if (!startupPlan.AllowAutomaticOwnerBootstrap && app.Configuration.GetValue("Bootstrap:Owner:Enabled", false))
     {
         throw new InvalidOperationException("Hosted PostgreSQL startup does not bootstrap an owner automatically. Run --bootstrap-owner after schema migration instead.");

@@ -19,7 +19,7 @@ public class BootstrapTests
         db.Bookings.Add(new Booking { Code = "EXISTING", Client = "Existing client", GrossRevenue = 800 });
         db.SaveChanges();
 
-        DbSeeder.Seed(db);
+        DbSeeder.Seed(db, new DateOnly(2028, 1, 1));
 
         Assert.Equal("keep-this-hash", Assert.Single(db.Users).PasswordHash);
         Assert.Equal("EXISTING", Assert.Single(db.Bookings).Code);

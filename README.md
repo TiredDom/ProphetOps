@@ -87,25 +87,21 @@ The legacy `ProphetOps.Setup` installer intentionally remains `net8.0`.
 The application lives in [`dotnet/`](dotnet/). After cloning:
 
 ```powershell
+Set-Location (git rev-parse --show-toplevel)
 cd dotnet\client
-npm install
+npm ci
 npm run build
 cd ..
-$env:ASPNETCORE_ENVIRONMENT = "Development"
-$env:Demo__Enabled = "true"
-$env:Storage__Root = (New-Item -ItemType Directory -Force .local-state-demo).FullName
-$env:Business__TimeZone = "Asia/Manila"
-dotnet run --project ProphetOps.Api --urls http://localhost:5099
+pwsh -File .\scripts\start-demo.ps1
 ```
 
 Open http://localhost:5099 and sign in with `owner@prophetops.local` / `owner123`.
 
-These commands explicitly enable demonstration data on an empty development database.
-Normal startup does not create accounts or sample records, and Production rejects demo
-mode. Remove `Demo__Enabled` from the terminal environment after the demonstration.
-`Storage__Root` must be an absolute writable directory; the example above creates an
-isolated local folder for the demo database, uploads, backups and authentication keys.
-`Business__TimeZone` must be set deliberately; the example uses Asia/Manila.
+The PowerShell 7 launcher uses a separate SQLite demo database for each Manila
+calendar month. Each new database has three complete years of history, so the
+six-month forecast starts this month. Restarts within the month keep your edits.
+Add `-Fresh` to rehearse in another empty folder without overwriting earlier demos.
+Normal startup does not create accounts or sample records, and Production rejects demo mode.
 For an agency installation, follow the first-owner setup in `dotnet/README.md` instead.
 
 See **[dotnet/README.md](dotnet/README.md)** for development, testing, the forecast
