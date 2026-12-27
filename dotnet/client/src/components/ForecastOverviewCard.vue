@@ -9,11 +9,11 @@
           <span v-if="period" class="overview-period">{{ period }}</span>
         </div>
       </div>
-      <div v-if="$slots.lead" class="overview-lead">
-        <slot name="lead" :step="activeEntry?.forecastStepNumber" />
-      </div>
       <div v-if="$slots.attention" class="overview-attention">
         <slot name="attention" />
+      </div>
+      <div v-if="$slots.lead" class="overview-lead">
+        <slot name="lead" :step="activeEntry?.forecastStepNumber" />
       </div>
     </div>
 
@@ -877,6 +877,8 @@ onMounted(async () => {
 .overview-attention {
   grid-column: 2;
   grid-row: 1;
+  min-width: 0;
+  max-width: 60cqi;
 }
 
 .overview-title-group:has(~ .overview-attention) {
@@ -908,9 +910,13 @@ onMounted(async () => {
   .overview-attention {
     grid-column: 1;
     grid-row: auto;
-    border-top: 1px solid var(--tint-model-on-shell);
-    padding-top: 6px;
+    max-width: none;
   }
+}
+
+/* On the narrowest phones the two labels wrap. Keep the figures above that taller row. */
+@container overview (width < 340px) {
+  .overview-attention { grid-row: 3; }
 }
 
 .overview-brief .overview-mark {

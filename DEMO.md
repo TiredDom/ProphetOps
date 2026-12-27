@@ -55,7 +55,7 @@ wrong@example.com / wrongpass
 1. Open `/login`.
 2. Show invalid login rejection.
 3. Log in as Owner.
-4. On **Home**, read the forecast period, total booking revenue, peak month and amount, and the 80% range for that month. Point out the unpaid bookings and low-slot links in the header.
+4. On **Home**, read the forecast period, total booking revenue, peak month and amount, and the 80% range for that month. Open **Payment follow-up** or **Packages low on slots** from the header. A shortcut appears only when its count is positive. **All clear** means both counts are zero.
 5. Compare the average errors below the chart. Choose **View test** for the [forecast check](#demand-forecast).
 6. In **Bookings**, [add a booking](#booking-add) and mark it as reserved.
 7. Rebook it for a later date, then confirm the replacement.

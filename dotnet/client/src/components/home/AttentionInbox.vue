@@ -2,10 +2,23 @@
   <section class="content-panel inbox-panel" aria-labelledby="attention-title">
     <div class="inbox-head">
       <h2 id="attention-title" class="inbox-heading">Needs attention</h2>
-      <span v-if="openCount > 0" class="inbox-open">{{ openCount }} to review</span>
+      <span v-if="openCount > 0 && !state.warning" class="inbox-open">{{ openCount }} to review</span>
     </div>
 
-    <div v-if="openCount === 0" class="all-clear">
+    <div v-if="state.warning" class="inbox-warning">
+      <span>{{ state.warning }}</span>
+      <button type="button" class="secondary-button compact-button" :disabled="busy" @click="$emit('retry')">
+        {{ busy ? 'Checking…' : 'Retry' }}
+      </button>
+    </div>
+    <div v-if="state.empty" class="inbox-start">
+      <p class="all-clear-title">No bookings or packages yet</p>
+      <p class="all-clear-text">Payment reminders and low-slot alerts will appear here.</p>
+      <RouterLink class="secondary-button compact-button" :to="{ path: '/packages', query: { new: '1' } }">
+        <UiIcon name="plus" /> Add a package
+      </RouterLink>
+    </div>
+    <div v-else-if="state.clear" class="all-clear">
       <span class="all-clear-mark" aria-hidden="true"><UiIcon name="check" :stroke-width="2.4" /></span>
       <div>
         <p class="all-clear-title">All clear</p>
@@ -13,20 +26,20 @@
       </div>
     </div>
 
-    <ul v-else class="inbox">
-      <li>
+    <ul v-else-if="openCount" class="inbox">
+      <li v-if="state.unpaid && (state.unpaid.count || !state.warning)">
         <RouterLink
-          v-if="unpaid.count > 0"
+          v-if="state.unpaid.count > 0"
           class="inbox-row tone-warning"
           :to="{ path: '/bookings', query: { payment: 'unpaid' } }"
         >
           <span class="inbox-mark" aria-hidden="true"><UiIcon name="wallet" /></span>
           <span class="inbox-main">
-            <span class="inbox-title">{{ unpaid.count }} unpaid {{ unpaid.count === 1 ? 'booking' : 'bookings' }}</span>
+            <span class="inbox-title">{{ state.unpaid.count }} unpaid {{ state.unpaid.count === 1 ? 'booking' : 'bookings' }}</span>
             <span class="inbox-detail">Includes partial payments. Amounts paid aren’t tracked.</span>
           </span>
-          <span class="inbox-figure">
-            <strong>{{ peso(unpaid.amount) }}</strong>
+          <span v-if="Number.isFinite(state.unpaid.amount) && state.unpaid.amount >= 0" class="inbox-figure">
+            <strong>{{ peso(state.unpaid.amount) }}</strong>
             <span>booked value</span>
           </span>
           <UiIcon name="chevron-right" class="inbox-chevron" />
@@ -37,16 +50,16 @@
         </div>
       </li>
 
-      <li>
+      <li v-if="state.low && (state.low.length || !state.warning)">
         <RouterLink
-          v-if="low.length > 0"
+          v-if="state.low.length > 0"
           class="inbox-row"
           :class="hasCritical ? 'tone-danger' : 'tone-warning'"
           :to="{ path: '/packages', query: { stock: 'low' } }"
         >
           <span class="inbox-mark" aria-hidden="true"><UiIcon name="ticket" /></span>
           <span class="inbox-main">
-            <span class="inbox-title">{{ low.length }} {{ low.length === 1 ? 'package' : 'packages' }} low on slots</span>
+            <span class="inbox-title">{{ state.low.length }} {{ state.low.length === 1 ? 'package' : 'packages' }} low on slots</span>
             <span class="slot-chips">
               <span
                 v-for="p in shown"
@@ -57,14 +70,14 @@
                 <span class="slot-chip-name">{{ p.packageName }}</span>
                 <span class="slot-chip-count">{{ p.availableSlots }} left</span>
               </span>
-              <span v-if="low.length > shown.length" class="slot-more">+{{ low.length - shown.length }} more</span>
+              <span v-if="state.low.length > shown.length" class="slot-more">+{{ state.low.length - shown.length }} more</span>
             </span>
           </span>
           <UiIcon name="chevron-right" class="inbox-chevron" />
         </RouterLink>
         <div v-else class="inbox-row settled">
           <span class="inbox-mark" aria-hidden="true"><UiIcon name="check" :stroke-width="2.2" /></span>
-          <span class="inbox-main"><span class="inbox-title">Every package has slots available</span></span>
+          <span class="inbox-main"><span class="inbox-title">No packages low on slots</span></span>
         </div>
       </li>
     </ul>
@@ -73,20 +86,35 @@
 
 <script setup lang="ts">
 import { computed } from 'vue';
-import type { LowStockPackage, PendingPayments } from '../../api';
+import type { AttentionState } from './attention';
 import { peso } from '../../format';
 import UiIcon from '../UiIcon.vue';
 
-const props = defineProps<{ unpaid: PendingPayments; low: LowStockPackage[] }>();
+const props = defineProps<{ state: AttentionState; busy: boolean }>();
+defineEmits<{ retry: [] }>();
 
-const SHOWN = 3;
-
-const shown = computed(() => props.low.slice(0, SHOWN));
-const hasCritical = computed(() => props.low.some((p) => p.status === 'Critical'));
-const openCount = computed(() => props.unpaid.count + props.low.length);
+const shown = computed(() => props.state.low?.slice(0, 3) ?? []);
+const hasCritical = computed(() => props.state.low?.some((p) => p.status === 'Critical'));
+const openCount = computed(() => (props.state.unpaid?.count ?? 0) + (props.state.low?.length ?? 0));
 </script>
 
 <style scoped>
+.inbox-warning {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--tone-warning-ink);
+}
+
+.inbox-start {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+}
+
+.inbox-start a { margin-top: 6px; }
+
 .inbox-head {
   display: flex;
   align-items: center;
@@ -169,6 +197,7 @@ a.inbox-row:focus-visible {
 
 .inbox-main {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 4px;
   min-width: 0;
 }
@@ -222,6 +251,7 @@ a.inbox-row:hover .inbox-chevron {
 }
 
 .slot-chips {
+  min-width: 0;
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
@@ -243,6 +273,7 @@ a.inbox-row:hover .inbox-chevron {
 }
 
 .slot-chip-name {
+  min-width: 0;
   overflow: hidden;
   color: var(--color-text-primary);
   text-overflow: ellipsis;

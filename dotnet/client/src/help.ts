@@ -188,7 +188,7 @@ export const helpTopics: HelpTopic[] = [
     blocks: [
       {
         kind: 'text',
-        text: 'Start with the forecast dates on Home. The total covers all six months of booking revenue. The peak shows the month with the highest expected revenue and its amount. The 80% range applies to that month alone. Links in the header open unpaid bookings and packages low on slots when there are records to review.',
+        text: 'Start with the forecast dates on Home. The total covers all six months of booking revenue. The peak shows the month with the highest expected revenue and its amount. The 80% range applies to that month alone. Payment follow-up opens bookings with pending or partial payments. Packages low on slots opens the list of low and critical packages. All clear means neither list needs attention.',
       },
       {
         kind: 'terms',

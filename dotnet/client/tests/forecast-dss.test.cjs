@@ -107,18 +107,21 @@ const packages = [
   { id: 'PKG-2', backendId: 2, revision: 1, packageName: 'Beta Retreat', destination: 'Cebu', duration: '4D3N', basePrice: 18000, inclusions: null, availableSlots: 30, soldCount: 5, reservedCount: 0, status: 'Normal', imageUrl: null },
 ];
 
+const lowStockPackages = [{ ...packages[0], code: packages[0].id }];
+const onePayment = { count: 1, amount: 12000 };
+
 const expenses = [
   { id: 'EXP-1', backendId: 1, date: '2025-12-04', category: 'Tour operations', amount: 300000, relatedPackage: 'Peak season', paymentStatus: 'Paid', notes: null, voided: false },
   { id: 'EXP-2', backendId: 2, date: '2026-01-06', category: 'Marketing', amount: 50000, relatedPackage: 'Flyers', paymentStatus: 'Paid', notes: null, voided: false },
   { id: 'EXP-3', backendId: 3, date: '2026-06-15', category: 'Overhead', amount: 40000, relatedPackage: 'Office', paymentStatus: 'Paid', notes: null, voided: false },
 ];
 
-async function route(page, user = owner) {
+async function route(page, user = owner, dashboardReply = () => dashboard) {
   const forecastRequests = [];
   const json = (body) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
   await page.route('**/api/auth/me', (r) => r.fulfill(json(user)));
   await page.route('**/api/app/config', (r) => r.fulfill(json({ today: '2026-10-13', timeZone: 'Asia/Manila' })));
-  await page.route('**/api/dashboard', (r) => r.fulfill(json(dashboard)));
+  await page.route('**/api/dashboard', (r) => r.fulfill(json(dashboardReply())));
   await page.route('**/api/forecast**', (r) => {
     const url = r.request().url();
     forecastRequests.push(url);
@@ -417,18 +420,18 @@ test('The forecast leads Home and follows into the record pages', async (t) => {
 
   await t.test('9. Home keeps the two daily queues near the revenue forecast, with no data switcher', async () => {
     const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
-    const requests = await route(page);
-    await page.route('**/api/dashboard', (r) => r.fulfill({ json: {
-      ...dashboard, pendingPayments: { count: 10, amount: 1789900 }, lowStockPackages: [packages[0]],
-    } }));
+    const requests = await route(page, owner, () => ({
+      ...dashboard, pendingPayments: { count: 10, amount: 1789900 }, lowStockPackages,
+    }));
     await page.goto(`${BASE_URL}/home?measure=passengers`);
     await page.locator('.overview-title', { hasText: 'Revenue forecast' }).waitFor();
     assert.equal(await page.getByRole('group', { name: 'What to forecast' }).count(), 0);
     assert.ok(requests.every((url) => !url.includes('measure=passengers')));
     const nav = page.locator('.overview-brief .attention-links');
-    const payments = nav.getByRole('link', { name: '10 unpaid bookings' });
+    assert.equal(await nav.getByRole('link').count(), 2);
+    const payments = nav.getByRole('link', { name: /10 unpaid bookings/ });
     assert.equal(await payments.getAttribute('href'), '/bookings?payment=unpaid');
-    assert.equal(await nav.getByRole('link', { name: '1 package low on slots' }).getAttribute('href'), '/packages?stock=low');
+    assert.equal(await nav.getByRole('link', { name: /1 package low on slots/i }).getAttribute('href'), '/packages?stock=low');
     for (const width of [1280, 390, 320]) {
       await page.setViewportSize({ width, height: 720 });
       assert.ok(await page.locator('.forecast-choice').evaluateAll(els => els.length === 6 && els.every(el => {
@@ -444,8 +447,137 @@ test('The forecast leads Home and follows into the record pages', async (t) => {
       assert.ok(box.y + box.height < 340 && box.x >= 0 && box.x + box.width <= width, JSON.stringify(box));
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
     }
-    await payments.click();
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await payments.focus();
+    assert.ok(await payments.evaluate(el => el === document.activeElement));
+    await page.keyboard.press('Enter');
     await page.waitForURL('**/bookings?payment=unpaid');
+    await page.close();
+  });
+
+  await t.test('9b. Only a queue with work opens from Home, including a single booking or package', async () => {
+    const page = await browser.newPage({ viewport: { width: 320, height: 720 }, hasTouch: true });
+    let reply;
+    await route(page, owner, () => reply);
+    const nav = page.locator('.overview-brief .attention-links');
+    for (const [counts, name, href] of [
+      [{ pendingPayments: onePayment }, /1 unpaid booking\b/i, '/bookings?payment=unpaid'],
+      [{ lowStockPackages }, /1 package low on slots/i, '/packages?stock=low'],
+    ]) {
+      reply = { ...dashboard, ...counts };
+      await page.goto(`${BASE_URL}/home`);
+      const link = nav.getByRole('link', { name });
+      await link.waitFor();
+      assert.equal(await nav.locator('a').count(), 1);
+      assert.equal(await link.getAttribute('href'), href);
+      const box = await link.boundingBox();
+      assert.ok(box.height >= 44 && box.x >= 0 && box.x + box.width <= 320, JSON.stringify(box));
+      await link.tap();
+      await page.waitForURL(BASE_URL + href);
+    }
+    await page.close();
+  });
+
+  await t.test('9c. No outstanding work and no records are distinct states without inactive links', async () => {
+    const page = await browser.newPage();
+    let reply;
+    await route(page, owner, () => reply);
+    for (const [records, status, unexpected] of [
+      [dashboard, /All clear/i, /No bookings or packages yet/i],
+      [{ ...dashboard, bookings: 0, packages: 0, expenses: 0 }, /No bookings or packages yet/i, /All clear/i],
+    ]) {
+      reply = records;
+      await page.goto(`${BASE_URL}/home`);
+      const nav = page.locator('.overview-brief .attention-links');
+      await nav.waitFor();
+      for (const width of [1280, 320]) {
+        await page.setViewportSize({ width, height: 720 });
+        assert.match(squash(await nav.innerText()), status);
+        assert.match(squash(await page.locator('.inbox-panel').innerText()), status);
+        assert.equal(await page.locator('.inbox-start a[href="/packages?new=1"]').count(), records === dashboard ? 0 : 1);
+        assert.doesNotMatch(await nav.innerText(), unexpected);
+        assert.equal(await nav.locator('a, [role="link"]').count(), 0);
+        assert.ok(await nav.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+      }
+    }
+    await page.close();
+  });
+
+  await t.test('9d. Incomplete counts preserve known shortcuts and recover from the dashboard on Retry', async () => {
+    const page = await browser.newPage({ hasTouch: true });
+    let reply;
+    await route(page, owner, () => reply);
+    const nav = page.locator('.overview-brief .attention-links');
+    for (const [missing, width, known, href] of [
+      ['pendingPayments', 320, { lowStockPackages }, '/packages?stock=low'],
+      ['lowStockPackages', 1280, { pendingPayments: onePayment }, '/bookings?payment=unpaid'],
+      ['pendingPayments', 1280, {}, null],
+      ['lowStockPackages', 320, {}, null],
+    ]) {
+      reply = { ...dashboard, ...known, [missing]: undefined };
+      await page.setViewportSize({ width, height: 720 });
+      await page.goto(`${BASE_URL}/home`);
+      await nav.waitFor();
+      assert.match(await nav.innerText(), /unavailable/i);
+      assert.doesNotMatch(await nav.innerText(), /All clear/i);
+      assert.equal(await nav.getByRole('link').count(), href ? 1 : 0);
+      if (href) assert.equal(await nav.getByRole('link').getAttribute('href'), href);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+
+      reply = { ...dashboard, pendingPayments: onePayment, lowStockPackages };
+      const retry = nav.getByRole('button', { name: /Retry/i });
+      assert.ok(await retry.evaluate(el => getComputedStyle(el).whiteSpace === 'nowrap'), 'Retry stays on one line');
+      const response = page.waitForResponse('**/api/dashboard');
+      if (width === 320) await retry.tap();
+      else await retry.press('Enter');
+      await response;
+      await nav.getByRole('link').nth(1).waitFor();
+      assert.equal(await nav.getByRole('link').count(), 2);
+      assert.doesNotMatch(await nav.innerText(), /unavailable|Retry|All clear/i);
+    }
+    await page.close();
+  });
+
+  await t.test('9e. A failed refresh retires a previous all-clear until a fresh check succeeds', async () => {
+    const page = await browser.newPage();
+    await route(page);
+    await page.goto(BASE_URL + '/home');
+    await page.locator('.feed-empty').waitFor();
+    const nav = page.locator('.attention-links');
+    assert.match(await nav.innerText(), /All clear/);
+    await page.route('**/api/activity**', r => r.fulfill({ json: [{
+      at: '2026-10-12T07:40:00Z', actor: owner.email, action: 'Created', entityType: 'Booking', entityCode: 'BKG-4',
+    }] }));
+    await page.route('**/api/dashboard', r => r.fulfill({ status: 503, json: { message: 'Unavailable' } }), { times: 1 });
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await nav.getByText(/outdated/).waitFor();
+    assert.doesNotMatch(await page.locator('.inbox-panel').innerText(), /All clear/);
+    await page.locator('.inbox-panel').getByRole('button', { name: 'Retry' }).click();
+    await nav.getByText(/All clear/).waitFor();
+    assert.equal(await page.locator('.inbox-warning').count(), 0);
+    await page.close();
+  });
+
+  await t.test('9f. Invalid queues never imply a zero balance, and wide counts still fit on phones', async () => {
+    const page = await browser.newPage({ viewport: { width: 320, height: 760 } });
+    let reply;
+    await route(page, owner, () => reply);
+    for (const pendingPayments of [null, { count: -1 }, { count: '0' }, { count: 1, amount: null }]) {
+      reply = { ...dashboard, pendingPayments };
+      await page.goto(BASE_URL + '/home');
+      await page.locator('.attention-links').waitFor();
+      assert.match(await page.locator('.inbox-panel').innerText(), /unavailable/i);
+      assert.doesNotMatch(await page.locator('.inbox-panel').innerText(), /All clear|₱0/);
+    }
+    reply = { ...dashboard, bookings: 12345, pendingPayments: { count: 12345, amount: 5000000 },
+      lowStockPackages: [{ ...lowStockPackages[0], packageName: 'Cebu and Bohol Combo with island hopping' }] };
+    await page.goto(BASE_URL + '/home');
+    await page.locator('.attention-links').waitFor();
+    assert.match(await page.locator('.attention-links').innerText(), /12,345/);
+    assert.ok(await page.locator('.inbox-main').evaluateAll(items =>
+      items.length === 2 && items.every(el => el.scrollWidth <= el.clientWidth + 1)), 'Package names fit beside the chevron');
+    assert.ok(await page.locator('.attention-links a').evaluateAll(links =>
+      links.length === 2 && links.every(a => a.scrollWidth <= a.clientWidth + 1 && a.clientHeight >= 44)));
     await page.close();
   });
 

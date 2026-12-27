@@ -247,6 +247,7 @@ test('Home forecast, insufficient history and mobile UX', async (t) => {
     // The rest of Home still works without a forecast.
     assert.ok(await page.locator('#month-title').isVisible(), 'This month so far is still shown');
     assert.ok(await page.locator('#attention-title').isVisible(), 'Needs attention is still shown');
+    assert.match(await page.locator('.attention-links.standalone').innerText(), /All clear/);
     assert.equal(await page.locator('.feed-item').count(), mockActivity.length, 'Recent activity lists the log entries');
     assert.ok((await page.locator('.feed-item').first().innerText()).includes('voided booking BKG-2597'));
     assert.ok(await page.locator('.live-status').isVisible(), 'Recent activity shows its live status');

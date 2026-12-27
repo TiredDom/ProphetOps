@@ -22,8 +22,8 @@
         <button type="button" class="secondary-button" @click="load">Try again</button>
       </section>
 
-      <template v-else-if="data">
-        <AttentionLinks v-if="!forecast?.ok" :unpaid="data.pendingPayments.count" :low="data.lowStockPackages.length" />
+      <template v-else-if="data && attention">
+        <AttentionLinks v-if="!forecast?.ok" :state="attention" :busy="refreshing" standalone @retry="refreshDashboard" />
         <ForecastOverviewCard
           v-if="forecast?.ok"
           :data="forecast"
@@ -32,8 +32,8 @@
           :period="forecastMonths"
           :decision-link="decisionLink"
         >
-          <template v-if="data.pendingPayments.count || data.lowStockPackages.length" #attention>
-            <AttentionLinks :unpaid="data.pendingPayments.count" :low="data.lowStockPackages.length" />
+          <template #attention>
+            <AttentionLinks :state="attention" :busy="refreshing" @retry="refreshDashboard" />
           </template>
           <template #lead="{ step }">
             <ForecastFigures :data="forecast" :selected-step="step" />
@@ -123,7 +123,7 @@
             <MonthScoreboard v-if="data.thisMonth" :month="data.thisMonth" />
 
             <!-- 4. What needs someone's attention now -->
-            <AttentionInbox :unpaid="data.pendingPayments" :low="data.lowStockPackages" />
+            <AttentionInbox :state="attention" :busy="refreshing" @retry="refreshDashboard" />
           </div>
 
           <!-- 5. Who changed what; refreshes on its own and tells Home when something changed -->
@@ -146,6 +146,7 @@ import Skeleton from '../components/Skeleton.vue';
 import UiIcon from '../components/UiIcon.vue';
 import ActivityFeed from '../components/home/ActivityFeed.vue';
 import AttentionInbox from '../components/home/AttentionInbox.vue';
+import { attentionFor } from '../components/home/attention';
 import AttentionLinks from '../components/home/AttentionLinks.vue';
 import MonthScoreboard from '../components/home/MonthScoreboard.vue';
 import { api, describeError, type DashboardData } from '../api';
@@ -166,6 +167,9 @@ const route = useRoute();
 const router = useRouter();
 
 const data = ref<DashboardData | null>(null);
+const refreshing = ref(false);
+const stale = ref(false);
+const attention = computed(() => data.value && attentionFor(data.value, stale.value));
 
 const forecastStore = useForecast('revenue');
 const forecast = computed(() => forecastStore.state.data);
@@ -241,12 +245,20 @@ async function loadForecast() {
   if (!result) forecastError.value = forecastStore.state.error || 'The forecast could not be loaded.';
 }
 
-/** A change came through the activity feed; bring the counts up to date without a loading state. */
+// Activity changes and manual retries refresh the same snapshot. Keep the forecast usable
+// on failure, but never present a previous zero as confirmation that there is nothing to do.
 async function refreshDashboard() {
+  if (refreshing.value) return;
+  refreshing.value = true;
   try {
-    data.value = await api.dashboard();
+    const dashboard = await api.dashboard();
+    if (!dashboard) throw new Error('No dashboard data');
+    data.value = dashboard;
+    stale.value = false;
   } catch {
-    // The figures on screen stay as they were; the next change will try again.
+    stale.value = true;
+  } finally {
+    refreshing.value = false;
   }
 }
 
@@ -255,7 +267,9 @@ async function load() {
   error.value = '';
   try {
     const [dashboard] = await Promise.all([api.dashboard(), loadForecast()]);
+    if (!dashboard) throw new Error('The dashboard returned no data. Try again.');
     data.value = dashboard;
+    stale.value = false;
   } catch (err: unknown) {
     error.value = describeError(err, 'Check the connection, then try again.');
   } finally {
