@@ -337,7 +337,8 @@
 
       <div
         v-if="chartModel"
-        class="month-controls"
+        class="month-inspector"
+        :class="{ 'is-compact': compactMonths }"
         role="group"
         aria-label="Inspect monthly figures"
         @focusout="onTargetsFocusOut"
@@ -345,42 +346,53 @@
         @keydown.right.prevent="moveMonth(1)"
         @keydown.esc.prevent="clearActiveMonth"
       >
-        <button type="button" class="month-arrow" aria-label="Previous month" :aria-disabled="monthIndex === 0" @click="moveMonth(-1)">
-          <UiIcon name="chevron-right" class="previous" />
-        </button>
-        <div class="forecast-choices">
-          <button
-            v-for="entry in forecastEntries"
-            :key="entry.fullDate"
-            type="button"
-            class="forecast-choice"
-            :aria-label="`Inspect ${monthAriaLabel(entry)}`"
-            :aria-pressed="entry.index === monthIndex"
-            @click="setActiveMonth(entry.index)"
-            @keydown.left.stop.prevent="moveMonth(-1, entry.index)"
-            @keydown.right.stop.prevent="moveMonth(1, entry.index)"
-          >
-            <span>{{ entry.shortMonth }}<span v-if="entry.year" class="choice-year">&nbsp;{{ entry.year }}</span></span>
-            <strong>{{ short(entry.value) }}</strong>
+        <div class="month-controls">
+          <button v-if="!compactMonths" type="button" class="month-arrow" aria-label="Previous month" :aria-disabled="monthIndex === 0" @click="moveMonth(-1)">
+            <UiIcon name="chevron-right" class="previous" />
+          </button>
+          <div class="forecast-choices">
+            <button
+              v-for="entry in forecastEntries"
+              :key="entry.fullDate"
+              type="button"
+              class="forecast-choice"
+              :aria-label="`Inspect ${monthAriaLabel(entry)}`"
+              :aria-pressed="entry.index === monthIndex"
+              @click="setActiveMonth(entry.index)"
+              @keydown.left.stop.prevent="moveMonth(-1, entry.index)"
+              @keydown.right.stop.prevent="moveMonth(1, entry.index)"
+            >
+              <span>{{ entry.shortMonth }}<span v-if="entry.year" class="choice-year">&nbsp;{{ entry.year }}</span></span>
+              <strong>{{ short(entry.value) }}</strong>
+            </button>
+          </div>
+          <button v-if="!compactMonths" type="button" class="month-arrow" aria-label="Next month" :aria-disabled="monthIndex === chartModel.entries.length - 1" @click="moveMonth(1)">
+            <UiIcon name="chevron-right" />
           </button>
         </div>
-        <button type="button" class="month-arrow" aria-label="Next month" :aria-disabled="monthIndex === chartModel.entries.length - 1" @click="moveMonth(1)">
-          <UiIcon name="chevron-right" />
-        </button>
+        <div v-if="isNarrow && readoutEntry" class="month-details">
+          <ForecastMonthReadout
+            :class="{ 'chart-tooltip-group': !!activeEntry, 'with-arrows': compactMonths }"
+            :entry="readoutEntry"
+            :selected-month="selectedMonth"
+            :sample="data.dataSource.usingSample"
+            :noun="noun"
+            :amount="tip(readoutEntry.value)"
+            :change="activeChange"
+            :range="activeRange"
+            :expenses="activeEntryExpenses"
+          />
+          <template v-if="compactMonths">
+            <button type="button" class="month-arrow" aria-label="Previous month" :aria-disabled="monthIndex === 0" @click="moveMonth(-1)">
+              <UiIcon name="chevron-right" class="previous" />
+            </button>
+            <button type="button" class="month-arrow" aria-label="Next month" :aria-disabled="monthIndex === chartModel.entries.length - 1" @click="moveMonth(1)">
+              <UiIcon name="chevron-right" />
+            </button>
+          </template>
+        </div>
         <span v-if="!isNarrow" class="sr-only" role="status" aria-atomic="true">{{ activeEntry ? monthAriaLabel(activeEntry) : '' }}</span>
       </div>
-      <ForecastMonthReadout
-        v-if="isNarrow && readoutEntry"
-        :class="{ 'chart-tooltip-group': !!activeEntry }"
-        :entry="readoutEntry"
-        :selected-month="selectedMonth"
-        :sample="data.dataSource.usingSample"
-        :noun="noun"
-        :amount="tip(readoutEntry.value)"
-        :change="activeChange"
-        :range="activeRange"
-        :expenses="activeEntryExpenses"
-      />
     </div>
 
     <slot name="accuracy" />
@@ -562,6 +574,7 @@ const { width: chartWidth, attach: attachChart } = useContentWidth(chartBox, 760
 const historyOptions = [6, 12] as const;
 const historyMonths = ref<6 | 12>(typeof window !== 'undefined' && window.innerWidth < 760 ? 6 : 12);
 const isNarrow = computed(() => (chartWidth.value || 800) < 760);
+const compactMonths = computed(() => chartWidth.value < 600);
 
 // Recommendation interactive selection
 const selectedRecId = ref<string | null>(null);
@@ -685,7 +698,7 @@ function clearActiveMonth() {
 
 function onTargetsFocusOut(event: FocusEvent) {
   const next = event.relatedTarget;
-  if (next instanceof Element && chartBox.value?.contains(next) && next.closest('.month-target, .month-controls')) return;
+  if (next instanceof Element && chartBox.value?.contains(next) && next.closest('.month-target, .month-inspector')) return;
   clearActiveMonth();
 }
 
@@ -1144,7 +1157,7 @@ onMounted(async () => {
   padding-top: 8px;
 }
 
-.month-controls button {
+.month-inspector button {
   display: grid;
   place-items: center;
   min-height: 44px;
@@ -1158,10 +1171,18 @@ onMounted(async () => {
   transition: background var(--transition-fast), color var(--transition-fast);
 }
 
-.month-controls .month-arrow {
+.month-inspector .month-arrow {
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--color-border-strong);
   font-size: 20px;
-  background: var(--color-primary-soft);
+  background: var(--color-surface);
   color: var(--color-primary);
+}
+
+.month-arrow:not([aria-disabled="true"]):hover {
+  border-color: var(--color-control-border);
+  background: var(--color-surface-hover);
 }
 
 .forecast-choices {
@@ -1185,46 +1206,95 @@ onMounted(async () => {
   color: var(--color-text-primary);
 }
 
-.month-controls button:not([aria-disabled="true"]):hover {
-  background: var(--color-model-soft);
+.forecast-choice[aria-pressed="false"]:hover {
+  background: var(--color-surface-hover);
+  color: var(--color-primary);
 }
 
 .month-controls .forecast-choice[aria-pressed="true"] {
   background: var(--color-model-soft);
-  box-shadow: inset 0 -3px var(--color-model);
+  outline: 1px solid var(--color-model);
+  outline-offset: -1px;
   color: var(--color-model-ink);
+  font-weight: 650;
 }
 
 .forecast-choice[aria-pressed="true"] strong {
   color: var(--color-model-ink);
 }
 
-@container overview (width < 640px) {
-  .forecast-choices {
-    grid-auto-flow: row;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+/* Narrow charts give all six months the full row. Step through the complete
+   timeline beside the date, including recorded months outside the strip. */
+.is-compact .month-controls {
+  display: block;
+}
+
+.is-compact .forecast-choices {
+  gap: 0;
+  background: var(--color-surface-hover);
+  border-radius: var(--radius-md);
+}
+
+.is-compact .forecast-choice {
+  padding: 2px 0;
+}
+
+.is-compact .forecast-choice[aria-pressed="false"]:hover {
+  background: var(--color-primary-soft);
+}
+
+@container overview (width < 512px) {
+  .is-compact .forecast-choice { font-size: var(--text-sm); }
+  .is-compact .forecast-choice strong,
+  .is-compact .choice-year { display: none; }
+}
+
+.is-compact .month-details {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) 44px;
+  margin-top: var(--space-2);
+}
+
+.is-compact .month-readout {
+  grid-area: 1 / 1 / 2 / -1;
+  min-width: 0;
+}
+
+.month-details .month-arrow {
+  grid-row: 1;
+  grid-column: 1;
+  align-self: start;
+}
+
+.month-details .month-arrow:last-child {
+  grid-column: -2;
+}
+
+/* Borrow just enough chart padding to keep six 44px targets on small phones. */
+@container overview (width < 292px) {
+  .is-compact .month-controls {
+    margin-inline: max(-14px, (100cqi - 292px) / 2);
   }
 }
 
-@container overview (width < 406px) {
-  .month-controls { gap: 1px; }
-  .forecast-choices { gap: 1px; }
-  .month-controls .forecast-choice { padding: 2px 0; font-size: var(--text-sm); }
-  .forecast-choice strong, .choice-year { display: none; }
+@container overview (width < 264px) {
+  .forecast-choices { grid-auto-flow: row; grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 
-.month-controls button:focus-visible {
+.month-inspector button:focus-visible,
+.month-controls .forecast-choice[aria-pressed="true"]:focus-visible {
   outline: 2px solid var(--color-ring);
   outline-offset: -2px;
 }
 
-.month-controls button[aria-disabled="true"] {
-  background: var(--color-surface-sunken);
+.month-inspector .month-arrow[aria-disabled="true"] {
+  background: var(--color-surface-hover);
+  border-color: var(--color-border-subtle);
   color: var(--color-text-faint);
   cursor: default;
 }
 
-.month-controls .previous {
+.month-inspector .previous {
   transform: rotate(180deg);
 }
 
@@ -1715,7 +1785,5 @@ onMounted(async () => {
     height: 32px;
     font-size: 22px;
   }
-
-  .month-controls { margin-inline: -6px; }
 }
 </style>

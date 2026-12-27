@@ -93,6 +93,25 @@ watch(() => props.selectedMonth, (index) => {
   font-weight: 600;
 }
 
+.month-readout.with-arrows {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+
+.with-arrows > .month-line {
+  min-height: 44px;
+  margin: 0 48px var(--space-2);
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  text-align: center;
+}
+
+.with-arrows > .month-line strong {
+  font-size: var(--text-base);
+}
+
 .expense-category {
   font-size: var(--text-xs);
   color: var(--color-text-muted);

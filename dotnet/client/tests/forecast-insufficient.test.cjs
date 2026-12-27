@@ -313,6 +313,12 @@ test('Home forecast, insufficient history and mobile UX', async (t) => {
       assert.match(await readout.innerText(), /March 2027/);
       assert.equal(await chart.locator('.chart-tooltip-group').count(), 0);
       const initialTop = await controlsTop();
+      const strip = await choices.evaluateAll(buttons => buttons.map(button => button.getBoundingClientRect().toJSON()));
+      assert.equal(strip.length, 6);
+      assert.ok(strip.every((box, i) =>
+        box.y === strip[0].y && box.width >= 44 && box.height >= 44 &&
+        box.left >= 0 && box.right <= width && (!i || box.left >= strip[i - 1].right - 1)
+      ), `All six months fit in one touch row at ${width}px`);
 
       await choices.nth(2).tap();
       const text = await readout.innerText();
@@ -331,6 +337,21 @@ test('Home forecast, insufficient history and mobile UX', async (t) => {
       assert.ok(plot.y + plot.height <= bar.y + 1 && bar.y + bar.height <= details.y, 'Readout stays below plot and controls');
       assert.ok(details.y + details.height <= tabs.y + 1, `Readout behind navigation at ${width}px`);
       assert.ok(await readout.evaluate(el => el.scrollWidth <= el.clientWidth + 1), 'Amounts fit the readout');
+      const previous = chart.getByRole('button', { name: 'Previous month' });
+      const next = chart.getByRole('button', { name: 'Next month' });
+      const date = await readout.getByText('December 2026', { exact: true }).boundingBox();
+      const left = await previous.boundingBox();
+      const right = await next.boundingBox();
+      assert.ok(left.y >= details.y && right.y === left.y && left.x + left.width <= date.x && right.x >= date.x + date.width,
+        'Arrows flank the date below the forecast months');
+      await next.tap();
+      assert.match(await readout.innerText(), /January 2027/);
+      assert.equal(await choices.nth(3).getAttribute('aria-pressed'), 'true');
+      await previous.tap();
+      assert.match(await readout.innerText(), /December 2026/);
+      await choices.last().focus();
+      await page.keyboard.press('Tab');
+      assert.ok(await previous.evaluate(button => button === document.activeElement), 'Tab follows the visible rows');
       await choices.first().tap();
       assert.doesNotMatch(await readout.innerText(), /above|below|Level with/);
       assert.match(await readout.innerText(), /₱148,500/);
@@ -465,9 +486,15 @@ test('Home forecast, insufficient history and mobile UX', async (t) => {
     await next.click();
     assert.match(await monthStatus.textContent(), /September 2026/, 'Step from the clicked August point');
     await months.first().focus();
-    await page.keyboard.press('Tab');
+    await previous.focus();
     await page.keyboard.press('ArrowRight');
     assert.match(await monthStatus.textContent(), /September 2026/, 'Step from the focused August point');
+    // On phones, Tab now reaches the forecast row before the arrows beside the readout.
+    await months.first().focus();
+    await page.keyboard.press('Tab');
+    assert.match(await page.locator('.forecast-choice:focus').getAttribute('aria-label'), /October 2026/);
+    await page.keyboard.press('ArrowRight');
+    assert.match(await monthStatus.textContent(), /November 2026/, 'Step from the focused forecast month');
     await months.first().focus();
     await page.keyboard.press('ArrowRight');
     await page.waitForFunction(() => document.activeElement === document.querySelectorAll('.month-target')[1]);
