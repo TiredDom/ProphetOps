@@ -466,40 +466,48 @@
 
       <section v-else class="content-panel ledger" aria-label="Bookings">
         <!-- 1. Find: search, the period and the package, in one row -->
-        <div class="ledger-tools">
-          <SearchField v-model="filters.q" placeholder="Search client, trip or ID" />
-          <PeriodSelect
-            v-model:period="periodKey"
-            v-model:from="filters.from"
-            v-model:to="filters.to"
-            :today="businessToday"
-            :earliest="earliestDate"
-            :latest="latestDate"
-            custom-dates-only
-          />
-          <label class="ledger-pick" :class="{ 'is-set': filters.pkg !== '' }">
-            <span class="visually-hidden">Package</span>
-            <UiIcon name="ticket" class="ledger-pick-icon" />
-            <select v-model="filters.pkg">
-              <option value="">Any package</option>
-              <option v-for="option in packageOptions" :key="option.id" :value="option.id">{{ option.label }}</option>
-            </select>
-          </label>
-          <!-- Phones have no column headings to sort by, so the order is a small picker beside the search. -->
-          <span v-if="stacked" class="ledger-tools-end">
-            <button v-if="selecting" class="table-link" type="button" @click="toggleSelecting">
-              Done<span class="visually-hidden"> selecting</span>
-            </button>
-            <label class="records-sort ledger-sort" :title="`Order: ${sortLabel}`">
-              <span class="visually-hidden">Sort bookings</span>
-              <UiIcon name="sort" />
-              <select v-model="filters.sort">
-                <option v-for="option in sortOptions" :key="option.key" :value="option.key">{{ option.label }}</option>
+        <LedgerTools :stacked="stacked">
+          <template #search>
+            <SearchField v-model="filters.q" placeholder="Search client, trip or ID" />
+            <!-- Phones have no column headings to sort by, so the order is a small picker beside the search. -->
+            <span v-if="stacked" class="ledger-tools-end">
+              <button v-if="selecting" class="table-link" type="button" @click="toggleSelecting">
+                Done<span class="visually-hidden"> selecting</span>
+              </button>
+              <label class="records-sort ledger-sort" :title="`Order: ${sortLabel}`">
+                <span class="visually-hidden">Sort bookings</span>
+                <UiIcon name="sort" />
+                <select v-model="filters.sort">
+                  <option v-for="option in sortOptions" :key="option.key" :value="option.key">{{ option.label }}</option>
+                </select>
+              </label>
+            </span>
+          </template>
+          <template #period>
+            <PeriodSelect
+              v-model:period="periodKey"
+              v-model:from="filters.from"
+              v-model:to="filters.to"
+              :today="businessToday"
+              :earliest="earliestDate"
+              :latest="latestDate"
+              custom-dates-only
+            />
+          </template>
+          <template #package>
+            <label class="ledger-pick" :class="{ 'is-set': filters.pkg !== '' }">
+              <span class="visually-hidden">Package</span>
+              <UiIcon name="ticket" class="ledger-pick-icon" />
+              <select v-model="filters.pkg">
+                <option value="">Any package</option>
+                <option v-for="option in packageOptions" :key="option.id" :value="option.id">{{ option.label }}</option>
               </select>
             </label>
-          </span>
-          <ListActions :items="menuItems" add-label="Add booking" @add="openForm" />
-        </div>
+          </template>
+          <template #actions>
+            <ListActions :items="menuItems" add-label="Add booking" @add="openForm" />
+          </template>
+        </LedgerTools>
 
         <!-- 2. What the bookings on show add up to, and where they stand. Both follow every filter above.
              Each figure has its own action as a button, and the step cards are the step filter. In each
@@ -813,6 +821,7 @@ import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import AppShell from '../components/AppShell.vue';
 import type { ActionMenuItem } from '../components/ActionMenu.vue';
+import LedgerTools from '../components/LedgerTools.vue';
 import ListActions from '../components/ListActions.vue';
 import BookingDetail, { type BookingBusy } from '../components/BookingDetail.vue';
 import Drawer from '../components/Drawer.vue';

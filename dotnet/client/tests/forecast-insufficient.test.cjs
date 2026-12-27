@@ -296,6 +296,84 @@ test('Home forecast, insufficient history and mobile UX', async (t) => {
     await page.close();
   });
 
+  await t.test('Phone readout keeps the selected point, month controls and exact values visible together', async () => {
+    const page = await browser.newPage({ hasTouch: true, reducedMotion: 'reduce' });
+    await routeHome(page, mockActiveForecast);
+    const chart = page.locator('.forecast-chart');
+    const readout = chart.locator('.month-readout');
+    const controls = chart.locator('.month-controls');
+    const choices = controls.locator('.forecast-choice');
+    const controlsTop = () => controls.evaluate(el => el.getBoundingClientRect().top + scrollY);
+    for (const [width, height] of [[320, 568], [375, 667], [390, 844]]) {
+      await page.setViewportSize({ width, height });
+      await page.goto(`${BASE_URL}/home`);
+      await readout.waitFor();
+      await page.evaluate(() => document.fonts.ready);
+      assert.equal(await chart.getByRole('status').count(), 1);
+      assert.match(await readout.innerText(), /March 2027/);
+      assert.equal(await chart.locator('.chart-tooltip-group').count(), 0);
+      const initialTop = await controlsTop();
+
+      await choices.nth(2).tap();
+      const text = await readout.innerText();
+      assert.match(text, /December 2026/);
+      assert.match(text, /9\.8% above Nov 2026/);
+      assert.match(text, /Forecast revenue\s*₱168,000/);
+      assert.match(text, /80% range\s*₱151,000 – ₱185,000/);
+      assert.equal(await chart.locator('svg .chart-tooltip-group').count(), 0, 'No callout can cover the line');
+      assert.equal(await chart.locator('.chart-tooltip-group').count(), 1);
+      const [plot, point, bar, details, tabs] = await Promise.all([
+        chart.locator('.overview-svg').boundingBox(),
+        chart.locator('.forecast-point').nth(2).boundingBox(),
+        controls.boundingBox(), readout.boundingBox(), page.locator('.tab-bar').boundingBox(),
+      ]);
+      assert.ok(point.y >= 0 && point.y + point.height <= plot.y + plot.height, 'The selected point stays on screen');
+      assert.ok(plot.y + plot.height <= bar.y + 1 && bar.y + bar.height <= details.y, 'Readout stays below plot and controls');
+      assert.ok(details.y + details.height <= tabs.y + 1, `Readout behind navigation at ${width}px`);
+      assert.ok(await readout.evaluate(el => el.scrollWidth <= el.clientWidth + 1), 'Amounts fit the readout');
+      await choices.first().tap();
+      assert.doesNotMatch(await readout.innerText(), /above|below|Level with/);
+      assert.match(await readout.innerText(), /₱148,500/);
+      assert.ok(Math.abs(await controlsTop() - initialTop) < 1, 'Changing month keeps controls in place');
+    }
+
+    // Resizing a selected chart must switch between the two presentations without duplicating it.
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const desktop = chart.locator('svg .chart-tooltip-group');
+    await desktop.waitFor();
+    assert.match(await desktop.textContent(), /October 2026/);
+    assert.equal(await readout.count(), 0);
+    assert.equal(await chart.getByRole('status').count(), 1);
+    await page.close();
+  });
+
+  await t.test('A sample month never shows agency expenses or a fabricated forecast range', async () => {
+    const page = await browser.newPage({ viewport: { width: 320, height: 568 }, hasTouch: true });
+    const sample = {
+      ...mockActiveForecast,
+      dataSource: { ...mockActiveForecast.dataSource, status: 'sample', usingSample: true, usingLiveRecords: false },
+      steps: mockActiveForecast.steps.map((step, i) => i === 0 ? { ...step, lower: null } : step),
+    };
+    await routeHome(page, sample);
+    let expenseRequests = 0;
+    await page.route('**/api/expenses', route => {
+      expenseRequests++;
+      return route.fulfill({ json: [{ date: '2026-09-01', category: 'Real expense', amount: 6500 }] });
+    });
+    await page.goto(`${BASE_URL}/home`);
+    await page.locator('.forecast-choice').first().tap();
+    const readout = page.locator('.month-readout');
+    assert.match(await readout.innerText(), /sample/i);
+    assert.match(await readout.innerText(), /80% range\s*Unavailable/);
+    assert.doesNotMatch(await readout.innerText(), /NaN|₱0|₱161,000/);
+    await page.locator('.month-target').nth(1).tap();
+    assert.match(await readout.innerText(), /September 2026/);
+    assert.match(await readout.innerText(), /sample/i);
+    assert.doesNotMatch(await readout.innerText(), /expenses|₱6,500|80% range/i);
+    assert.equal(expenseRequests, 0);
+    await page.close();
+  });
+
   await t.test('4. Account footer remains reachable on desktop and mobile, and logout recovers from errors', async () => {
     const page = await browser.newPage();
     let signedOut = false;
@@ -372,8 +450,10 @@ test('Home forecast, insufficient history and mobile UX', async (t) => {
     await page.locator('.forecast-choice').first().click();
     await previous.click();
     assert.match(await page.locator('.chart-tooltip-group').textContent(), /September 2026/);
-    const monthStatus = page.locator('.month-controls [role=status]');
-    assert.match(await monthStatus.textContent(), /September 2026.*recorded expenses ₱2,050.*Overhead ₱1,200.*Marketing ₱850/);
+    const monthStatus = page.locator('.forecast-chart [role=status]');
+    const recorded = (await monthStatus.innerText()).replace(/\s+/g, ' ');
+    assert.match(recorded, /September 2026.*Recorded revenue\s*₱145,000.*Recorded expenses\s*₱2,050.*Overhead\s*₱1,200.*Marketing\s*₱850/);
+    assert.doesNotMatch(recorded, /Other|80% range/);
     await next.click();
     assert.match(await page.locator('.chart-tooltip-group').textContent(), /October 2026/);
     await page.keyboard.press('ArrowRight');

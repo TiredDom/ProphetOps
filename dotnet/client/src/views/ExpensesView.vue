@@ -143,32 +143,38 @@
 
       <section v-else class="content-panel ledger" aria-label="Expenses">
         <!-- 1. Find: search, the period and the list's options, in one row -->
-        <div class="ledger-tools">
-          <SearchField v-model="filters.q" placeholder="Search expenses" />
-          <PeriodSelect
-            v-model:period="periodKey"
-            v-model:from="filters.from"
-            v-model:to="filters.to"
-            :today="businessToday"
-            :earliest="earliestDate"
-            :latest="latestDate"
-            custom-dates-only
-          />
-          <!-- Phones have no column headings to sort by, so the order is a small picker beside the search. -->
-          <span v-if="stacked" class="ledger-tools-end">
-            <button v-if="selecting" class="table-link" type="button" @click="toggleSelecting">
-              Done<span class="visually-hidden"> selecting</span>
-            </button>
-            <label class="records-sort ledger-sort" :title="`Order: ${sortLabel}`">
-              <span class="visually-hidden">Sort expenses</span>
-              <UiIcon name="sort" />
-              <select v-model="filters.sort">
-                <option v-for="option in sortOptions" :key="option.key" :value="option.key">{{ option.label }}</option>
-              </select>
-            </label>
-          </span>
-          <ListActions :items="menuItems" add-label="Add expense" @add="openForm" />
-        </div>
+        <LedgerTools :stacked="stacked">
+          <template #search>
+            <SearchField v-model="filters.q" placeholder="Search expenses" />
+            <!-- Phones have no column headings to sort by, so the order is a small picker beside the search. -->
+            <span v-if="stacked" class="ledger-tools-end">
+              <button v-if="selecting" class="table-link" type="button" @click="toggleSelecting">
+                Done<span class="visually-hidden"> selecting</span>
+              </button>
+              <label class="records-sort ledger-sort" :title="`Order: ${sortLabel}`">
+                <span class="visually-hidden">Sort expenses</span>
+                <UiIcon name="sort" />
+                <select v-model="filters.sort">
+                  <option v-for="option in sortOptions" :key="option.key" :value="option.key">{{ option.label }}</option>
+                </select>
+              </label>
+            </span>
+          </template>
+          <template #period>
+            <PeriodSelect
+              v-model:period="periodKey"
+              v-model:from="filters.from"
+              v-model:to="filters.to"
+              :today="businessToday"
+              :earliest="earliestDate"
+              :latest="latestDate"
+              custom-dates-only
+            />
+          </template>
+          <template #actions>
+            <ListActions :items="menuItems" add-label="Add expense" @add="openForm" />
+          </template>
+        </LedgerTools>
 
         <!-- 2. What the expenses on show add up to, and where that money went. Both follow every filter
              above. Each figure has its own action as a button, and the category cards are the category
@@ -458,6 +464,7 @@ import SearchField from '../components/SearchField.vue';
 import ListFooter from '../components/ListFooter.vue';
 import SelectionBar from '../components/SelectionBar.vue';
 import type { ActionMenuItem } from '../components/ActionMenu.vue';
+import LedgerTools from '../components/LedgerTools.vue';
 import ListActions from '../components/ListActions.vue';
 import PeriodSelect from '../components/PeriodSelect.vue';
 import SortHeader from '../components/SortHeader.vue';

@@ -259,6 +259,54 @@ test('Bookings, Packages and Expenses lists', async (t) => {
     }
   });
 
+  await t.test('1c. Tab and Shift+Tab follow each visible row of list controls across breakpoints', async () => {
+    const actions = ['.list-actions .action-menu-trigger', '.list-actions .primary-button'];
+    const search = '.search-field input';
+    const sort = '.ledger-sort select';
+    for (const path of ['/bookings', '/packages', '/expenses']) {
+      const page = await browser.newPage({ viewport: { width: 375, height: 840 }, reducedMotion: 'reduce' });
+      await routeRecords(page);
+      await page.goto(`${BASE_URL}${path}`);
+      const tools = page.locator('.ledger-tools');
+      const period = path === '/packages' ? [] : ['.period-picker select'];
+      const pkg = path === '/bookings' ? ['.ledger-pick select'] : [];
+      const add = tools.locator(actions[1]);
+      await add.focus();
+
+      for (const [width, order] of [
+        [375, [...actions, search, sort, ...period, ...pkg]],
+        [768, [search, sort, ...actions, ...period, ...pkg]],
+        [1280, [search, ...period, ...pkg, ...actions]],
+        [1100, [search, ...period, ...actions, ...pkg]], // the package picker wraps below the actions
+      ]) {
+        await page.setViewportSize({ width, height: 840 });
+        const context = `${path} at ${width}px`;
+        await page.waitForFunction((order) => {
+          const list = document.querySelector('.ledger-tools');
+          const controls = list.querySelectorAll('input:enabled, select:enabled, button:enabled');
+          return controls.length === order.length && order.every((selector, i) => list.querySelector(selector) === controls[i]);
+        }, order, { timeout: 5000 });
+        assert.ok(await add.evaluate((el) => el === document.activeElement), `${context} keeps focus while resizing`);
+
+        const visibleOrder = await tools.evaluate((list, selectors) => selectors
+          .map((selector) => ({ selector, box: list.querySelector(selector).getBoundingClientRect() }))
+          .sort((a, b) => Math.abs(a.box.top - b.box.top) < 6 ? a.box.left - b.box.left : a.box.top - b.box.top)
+          .map((item) => item.selector), order);
+        assert.deepEqual(visibleOrder, order, context);
+
+        await tools.locator(order[0]).focus();
+        for (const [key, sequence] of [['Tab', order.slice(1)], ['Shift+Tab', order.slice(0, -1).reverse()]]) {
+          for (const target of sequence) {
+            await page.keyboard.press(key);
+            assert.ok(await tools.locator(target).evaluate((el) => el === document.activeElement), `${context} ${key} reaches ${target}`);
+          }
+        }
+        await add.focus();
+      }
+      await page.close();
+    }
+  });
+
   await t.test('2. Filters come from the address and survive a reload', async () => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     await routeRecords(page);

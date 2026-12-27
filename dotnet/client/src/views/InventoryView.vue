@@ -388,20 +388,24 @@
 
       <section v-else class="content-panel ledger" aria-label="Packages">
         <!-- 1. Find: the search, with the order beside it on phones -->
-        <div class="ledger-tools is-search-only">
-          <SearchField v-model="filters.q" placeholder="Search name, destination or ID" />
-          <!-- Phones have no column headings to sort by, so the order is a small picker beside the search. -->
-          <span v-if="stacked" class="ledger-tools-end">
-            <label class="records-sort ledger-sort" :title="`Order: ${sortLabel}`">
-              <span class="visually-hidden">Sort packages</span>
-              <UiIcon name="sort" />
-              <select v-model="filters.sort">
-                <option v-for="option in sortOptions" :key="option.key" :value="option.key">{{ option.label }}</option>
-              </select>
-            </label>
-          </span>
-          <ListActions :items="menuItems" :add-label="canManagePackages ? 'Add package' : ''" @add="openForm" />
-        </div>
+        <LedgerTools :stacked="stacked" class="is-search-only">
+          <template #search>
+            <SearchField v-model="filters.q" placeholder="Search name, destination or ID" />
+            <!-- Phones have no column headings to sort by, so the order is a small picker beside the search. -->
+            <span v-if="stacked" class="ledger-tools-end">
+              <label class="records-sort ledger-sort" :title="`Order: ${sortLabel}`">
+                <span class="visually-hidden">Sort packages</span>
+                <UiIcon name="sort" />
+                <select v-model="filters.sort">
+                  <option v-for="option in sortOptions" :key="option.key" :value="option.key">{{ option.label }}</option>
+                </select>
+              </label>
+            </span>
+          </template>
+          <template #actions>
+            <ListActions :items="menuItems" :add-label="canManagePackages ? 'Add package' : ''" @add="openForm" />
+          </template>
+        </LedgerTools>
 
         <!-- 2. What the packages on show still have to sell and, for those who see the forecast, how many
              may run short. Each figure follows the search and the other's filter; the level cards are the
@@ -585,6 +589,7 @@ import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import AppShell from '../components/AppShell.vue';
 import type { ActionMenuItem } from '../components/ActionMenu.vue';
+import LedgerTools from '../components/LedgerTools.vue';
 import ListActions from '../components/ListActions.vue';
 import Drawer from '../components/Drawer.vue';
 import Skeleton from '../components/Skeleton.vue';

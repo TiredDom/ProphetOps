@@ -395,9 +395,8 @@ html {
 .sidebar-nav {
     display: flex;
     flex-direction: column;
-    flex: 1;
-    min-height: 0;
-    overflow-y: auto;
+    /* Fill spare space, but keep every link at its full height. */
+    flex: 1 0 auto;
     gap: 2px;
     padding: 4px 0 16px;
 }
@@ -581,7 +580,11 @@ html {
    sidebar is open, so folding only takes the words away. */
 @media (min-width: 1025px) {
     .sidebar {
-        overflow-x: clip;
+        /* In short windows the entire sidebar scrolls, including the account actions. */
+        overflow-x: hidden;
+        overflow-y: auto;
+        scrollbar-width: thin;
+        scroll-padding-block: 8px;
     }
 
     .nav-label,
@@ -591,6 +594,15 @@ html {
 
     .app-shell.sidebar-collapsed {
         grid-template-columns: 68px minmax(0, 1fr);
+    }
+
+    /* Let a scrollbar occupy the rail's right inset without squeezing its icons. */
+    .sidebar-collapsed .sidebar {
+        padding-right: 0;
+    }
+
+    .sidebar-collapsed .sidebar > * {
+        max-width: 44px;
     }
 
     .sidebar-collapsed .brand {
@@ -1884,7 +1896,6 @@ th.num .sort-button {
 
     @container ledger (max-width: 869px) {
         .ledger-tools .ledger-pick {
-            order: 5;
             flex: 0 1 280px;
         }
     }
@@ -2750,37 +2761,22 @@ th.num .sort-button {
     border-bottom: 0;
 }
 
-/* Tablets and phones: the search and its order picker on the first row, the period and its dates
-   under them. */
+/* LedgerTools puts controls in reading order. Keep search and sort together,
+   then give the period and package filters a row each. */
 @media (max-width: 860px) {
     .ledger-tools .search-field {
         flex: 1 1 0;
         min-width: 0;
-        order: 1;
     }
 
-    .ledger-tools-end {
-        order: 2;
-    }
-
-    .ledger-tools .period-select {
-        flex: 1 1 100%;
-        order: 3;
-    }
-
+    .ledger-tools .period-select,
     .ledger-pick {
         flex: 1 1 100%;
-        order: 4;
     }
 
     .ledger-sort {
         width: 44px;
         height: 44px;
-    }
-
-    /* The list's options and add button join the search's row, after the order picker. */
-    .ledger-tools .list-actions {
-        order: 2;
     }
 }
 
@@ -2789,7 +2785,6 @@ th.num .sort-button {
 @media (max-width: 640px) {
     .ledger-tools .list-actions,
     .records-tools .list-actions {
-        order: 0;
         flex: 1 1 100%;
         margin-left: 0;
     }

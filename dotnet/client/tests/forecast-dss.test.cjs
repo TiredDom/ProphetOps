@@ -252,6 +252,39 @@ test('The forecast leads Home and follows into the record pages', async (t) => {
     await page.close();
   });
 
+  await t.test('Forecast arrows follow the focused button even when a different month is selected', async () => {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+    await route(page);
+    await page.goto(BASE_URL + '/home');
+    const choices = page.locator('.forecast-choice');
+    const summary = page.locator('.forecast-month');
+    const focused = page.locator('.forecast-choice:focus');
+    await page.getByRole('button', { name: 'Previous month' }).focus();
+    await page.keyboard.press('Tab');
+    assert.match(await focused.getAttribute('aria-label'), /August 2026/);
+    assert.match(await summary.innerText(), /December 2026/);
+
+    await page.keyboard.press('ArrowRight');
+    assert.match(await focused.getAttribute('aria-label'), /September 2026/);
+    assert.equal(await focused.getAttribute('aria-pressed'), 'true');
+    assert.equal(squash(await summary.innerText()), 'September 2026 ₱1.14M');
+    assert.match(await page.locator('.forecast-range').innerText(), /₱600k – ₱1.68M/);
+    await page.keyboard.press('ArrowLeft');
+    assert.match(await focused.getAttribute('aria-label'), /August 2026/);
+
+    // Even a preview under the mouse must not move the keyboard's starting point.
+    await choices.nth(3).focus();
+    await page.locator('.month-target').last().hover();
+    await page.keyboard.press('ArrowLeft');
+    assert.match(await focused.getAttribute('aria-label'), /October 2026/);
+    assert.match(await summary.innerText(), /October 2026/);
+    await choices.first().focus();
+    await page.keyboard.press('ArrowLeft');
+    await page.locator('.month-target:focus').waitFor();
+    assert.match(await page.locator('.month-target:focus').getAttribute('aria-label'), /July 2026/);
+    await page.close();
+  });
+
   await t.test('A flat projection has no false peak and its range follows the selected month on touch', async () => {
     const page = await browser.newPage({ viewport: { width: 375, height: 812 }, hasTouch: true });
     await route(page);
@@ -633,6 +666,43 @@ test('The forecast leads Home and follows into the record pages', async (t) => {
     await band.getByRole('button', { name: 'Show details' }).click();
     assert.equal(await band.locator('.outlook').isVisible(), true);
     await context.close();
+  });
+
+  await t.test('Short desktop windows keep every page and Log out fully reachable in both sidebar modes', async () => {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 460 }, reducedMotion: 'reduce' });
+    await route(page);
+    await page.goto(BASE_URL + '/bookings');
+    const sidebar = page.locator('#app-sidebar');
+    await sidebar.locator('.forecast-pulse').waitFor();
+    const links = sidebar.locator('.sidebar-nav a, .sidebar-logout');
+    assert.equal(await links.count(), 6);
+    for (const collapsed of [false, true]) {
+      if (collapsed) {
+        await sidebar.getByRole('button', { name: 'Collapse sidebar' }).click();
+        await page.waitForFunction(() => document.querySelector('#app-sidebar').offsetWidth === 68);
+      }
+      for (const height of [460, 500]) {
+        await page.setViewportSize({ width: 1280, height });
+        for (const item of await links.all()) {
+          const rect = await item.evaluate(el => {
+            el.focus();
+            el.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+            const r = el.getBoundingClientRect();
+            const nav = el.closest('nav') ?? el.closest('aside');
+            const bounds = nav.getBoundingClientRect();
+            return {
+              name: el.textContent.trim(), height: r.height,
+              visible: Math.min(r.bottom, bounds.bottom, innerHeight) - Math.max(0, r.top, bounds.top),
+              focus: document.activeElement === el,
+              width: r.width, within: r.left >= 0 && r.right <= el.closest('aside').getBoundingClientRect().right + 1,
+            };
+          });
+          assert.ok(rect.focus && rect.height >= 40 && rect.visible >= rect.height - 1, JSON.stringify(rect));
+          assert.ok(rect.within && rect.width >= 36, JSON.stringify(rect));
+        }
+      }
+    }
+    await page.close();
   });
 
   await t.test('14. On wide screens the sidebar folds to its icons, names each on hover, and stays folded', async () => {

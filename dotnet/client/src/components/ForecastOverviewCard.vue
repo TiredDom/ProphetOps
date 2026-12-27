@@ -272,9 +272,9 @@
             </g>
           </g>
 
-          <!-- Interactive Tooltip Callout Card -->
+          <!-- Narrow plots keep the figures below the controls so the line stays visible. -->
           <g
-            v-if="activeEntry"
+            v-if="activeEntry && !isNarrow"
             class="chart-tooltip-group"
             aria-hidden="true"
             pointer-events="none"
@@ -341,8 +341,8 @@
         role="group"
         aria-label="Inspect monthly figures"
         @focusout="onTargetsFocusOut"
-        @keydown.left.prevent="moveMonth(-1, $event)"
-        @keydown.right.prevent="moveMonth(1, $event)"
+        @keydown.left.prevent="moveMonth(-1)"
+        @keydown.right.prevent="moveMonth(1)"
         @keydown.esc.prevent="clearActiveMonth"
       >
         <button type="button" class="month-arrow" aria-label="Previous month" :aria-disabled="monthIndex === 0" @click="moveMonth(-1)">
@@ -357,6 +357,8 @@
             :aria-label="`Inspect ${monthAriaLabel(entry)}`"
             :aria-pressed="entry.index === monthIndex"
             @click="setActiveMonth(entry.index)"
+            @keydown.left.stop.prevent="moveMonth(-1, entry.index)"
+            @keydown.right.stop.prevent="moveMonth(1, entry.index)"
           >
             <span>{{ entry.shortMonth }}<span v-if="entry.year" class="choice-year">&nbsp;{{ entry.year }}</span></span>
             <strong>{{ short(entry.value) }}</strong>
@@ -365,8 +367,20 @@
         <button type="button" class="month-arrow" aria-label="Next month" :aria-disabled="monthIndex === chartModel.entries.length - 1" @click="moveMonth(1)">
           <UiIcon name="chevron-right" />
         </button>
-        <span class="sr-only" role="status" aria-atomic="true">{{ activeEntry ? monthAriaLabel(activeEntry) : '' }}</span>
+        <span v-if="!isNarrow" class="sr-only" role="status" aria-atomic="true">{{ activeEntry ? monthAriaLabel(activeEntry) : '' }}</span>
       </div>
+      <ForecastMonthReadout
+        v-if="isNarrow && readoutEntry"
+        :class="{ 'chart-tooltip-group': !!activeEntry }"
+        :entry="readoutEntry"
+        :selected-month="selectedMonth"
+        :sample="data.dataSource.usingSample"
+        :noun="noun"
+        :amount="tip(readoutEntry.value)"
+        :change="activeChange"
+        :range="activeRange"
+        :expenses="activeEntryExpenses"
+      />
     </div>
 
     <slot name="accuracy" />
@@ -499,6 +513,7 @@ import {
 import { formatAxis, formatFull, formatShort, measureNoun } from '../forecastUnits';
 import { peso } from '../format';
 import { monthKeyOfLabel, peakStep } from '../forecastFacts';
+import ForecastMonthReadout from './forecast/ForecastMonthReadout.vue';
 import HighlightedText from './HighlightedText.vue';
 import UiIcon from './UiIcon.vue';
 import { openHelp } from '../composables/useHelp';
@@ -627,14 +642,19 @@ const peakMarker = computed(() => {
   return { point, x, y: point.y - 37 };
 });
 
-function moveMonth(delta: number, event?: KeyboardEvent) {
-  const index = monthIndex.value + delta;
+// Tab can focus a month without selecting it. Arrow keys start from that button,
+// while the Previous and Next controls step from the displayed month.
+function moveMonth(delta: number, focusedIndex?: number) {
+  const index = (focusedIndex ?? monthIndex.value) + delta;
   const entry = chartModel.value?.entries[index];
   if (!entry) return;
+  if (focusedIndex !== undefined && entry.forecastIndex == null) {
+    void focusMonth(index);
+    return;
+  }
   setActiveMonth(index);
-  if (event?.target instanceof Element && event.target.closest('.forecast-choice')) {
-    if (entry.forecastIndex == null) void focusMonth(index);
-    else chartBox.value?.querySelectorAll<HTMLButtonElement>('.forecast-choice')[entry.forecastIndex]?.focus();
+  if (focusedIndex !== undefined && entry.forecastIndex != null) {
+    chartBox.value?.querySelectorAll<HTMLButtonElement>('.forecast-choice')[entry.forecastIndex]?.focus();
   }
 }
 
@@ -647,7 +667,7 @@ function onPointerLeave(event: PointerEvent) {
 }
 
 function expensesFor(entry: OverviewChartEntry) {
-  if (entry.isForecast || props.measure !== 'revenue') return null;
+  if (entry.isForecast || props.data.dataSource.usingSample || props.measure !== 'revenue') return null;
   const key = monthKeyOfLabel(entry.fullDate);
   return key ? expenseMap.value[key] ?? null : null;
 }
@@ -717,9 +737,11 @@ function forecastRange(entry: OverviewChartEntry) {
   return [tip(Math.min(lower, upper)), tip(Math.max(lower, upper))];
 }
 
-const activeChange = computed(() => activeEntry.value ? changeFromPrevious(activeEntry.value) : '');
+// Keep the highlighted month's exact amounts in place before a tap and after Escape.
+const readoutEntry = computed(() => activeEntry.value ?? initialEntry.value);
+const activeChange = computed(() => readoutEntry.value ? changeFromPrevious(readoutEntry.value) : '');
 const activeRange = computed(() => {
-  const range = activeEntry.value && forecastRange(activeEntry.value);
+  const range = readoutEntry.value && forecastRange(readoutEntry.value);
   return range?.join(' – ') ?? 'Unavailable';
 });
 
@@ -747,10 +769,7 @@ function hitBounds(idx: number) {
   return { left, width: right - left };
 }
 
-const tooltipWidth = computed(() => {
-  const available = (chartModel.value?.width ?? 320) - 16;
-  return isNarrow.value ? Math.min(250, available) : 250;
-});
+const tooltipWidth = 250;
 
 const tooltipHeight = computed(() => {
   if (!activeEntry.value) return 80;
@@ -765,7 +784,7 @@ const tooltipHeight = computed(() => {
 const tooltipX = computed(() => {
   if (!activeEntry.value || !chartModel.value) return 0;
   const x = activeEntry.value.x;
-  const w = tooltipWidth.value;
+  const w = tooltipWidth;
   const margin = 8;
   const leftLimit = margin;
   const rightLimit = chartModel.value.width - margin;

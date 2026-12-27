@@ -20,7 +20,7 @@
       @focusin="showTip"
       @focusout="hideTip"
       @click="tip = null"
-      @scroll.capture="tip = null"
+      @scroll="onSidebarScroll"
     >
       <div class="brand">
         <BrandMark />
@@ -259,13 +259,24 @@ function tipTarget(node: EventTarget | null): HTMLElement | null {
 
 function showTip(event: Event) {
   if (!railMode.value) return;
-  const target = tipTarget(event.target);
+  positionTip(tipTarget(event.target));
+}
+
+function positionTip(target: HTMLElement | null) {
   if (!target?.dataset.tip) {
     tip.value = null;
     return;
   }
   const box = target.getBoundingClientRect();
-  tip.value = { text: target.dataset.tip, top: Math.round(box.top + box.height / 2) };
+  tip.value = box.bottom > 0 && box.top < window.innerHeight
+    ? { text: target.dataset.tip, top: Math.round(box.top + box.height / 2) }
+    : null;
+}
+
+function onSidebarScroll() {
+  if (!railMode.value) return;
+  // Tabbing to an off-screen icon scrolls the rail after focusin. Keep its label beside it.
+  positionTip(sidebar.value?.querySelector<HTMLElement>('[data-tip]:focus-visible') ?? null);
 }
 
 function hideTip(event: PointerEvent | FocusEvent) {
